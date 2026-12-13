@@ -130,6 +130,15 @@ export function checkInputs(
 }
 
 /**
+ * A copy of an adapter with its prototype kept, so a class-based adapter's prototype methods
+ * (its session lookups, say) keep working on the copy the board wraps it in. Spreading the
+ * adapter would copy only its own properties and lose them.
+ */
+function copied<T extends object>(value: T): T {
+  return Object.create(Object.getPrototypeOf(value), Object.getOwnPropertyDescriptors(value)) as T;
+}
+
+/**
  * Without file storage, a board shows no images: its posts' image records are left as they are
  * (putting the storage back brings them back), but no post lists or offers them.
  */
@@ -139,17 +148,16 @@ function withoutImages(db: Database): Database {
     const { imageCount: _count, images: _images, ...rest } = post;
     return rest as T;
   };
-  const { images: _images, ...rest } = db;
-  return {
-    ...rest,
-    listPosts: async (query) => {
-      const page = await db.listPosts(query);
-      return { ...page, posts: page.posts.map(strip) };
-    },
-    getPost: async (...args) => strip(await db.getPost(...args)),
-    moderatePost: async (...args) => strip(await db.moderatePost(...args)),
-    createPost: async (...args) => strip(await db.createPost(...args)),
+  const wrapped = copied(db);
+  delete wrapped.images;
+  wrapped.listPosts = async (query) => {
+    const page = await db.listPosts(query);
+    return { ...page, posts: page.posts.map(strip) };
   };
+  wrapped.getPost = async (...args) => strip(await db.getPost(...args));
+  wrapped.moderatePost = async (...args) => strip(await db.moderatePost(...args));
+  wrapped.createPost = async (...args) => strip(await db.createPost(...args));
+  return wrapped;
 }
 
 /**
@@ -162,27 +170,23 @@ function withoutComments(db: Database): Database {
     const { commentCount: _count, commentsLocked: _locked, ...rest } = post;
     return rest as T;
   };
-  const { comments: _comments, ...rest } = db;
+  const wrapped = copied(db);
+  delete wrapped.comments;
   const images = db.images;
-  return {
-    ...rest,
-    ...(images
-      ? {
-          images: {
-            ...images,
-            remove: async (...args) => strip(await images.remove(...args)),
-            restore: async (...args) => strip(await images.restore(...args)),
-          },
-        }
-      : {}),
-    listPosts: async (query) => {
-      const page = await db.listPosts(query);
-      return { ...page, posts: page.posts.map(strip) };
-    },
-    getPost: async (...args) => strip(await db.getPost(...args)),
-    moderatePost: async (...args) => strip(await db.moderatePost(...args)),
-    createPost: async (...args) => strip(await db.createPost(...args)),
+  if (images) {
+    const wrappedImages = copied(images);
+    wrappedImages.remove = async (...args) => strip(await images.remove(...args));
+    wrappedImages.restore = async (...args) => strip(await images.restore(...args));
+    wrapped.images = wrappedImages;
+  }
+  wrapped.listPosts = async (query) => {
+    const page = await db.listPosts(query);
+    return { ...page, posts: page.posts.map(strip) };
   };
+  wrapped.getPost = async (...args) => strip(await db.getPost(...args));
+  wrapped.moderatePost = async (...args) => strip(await db.moderatePost(...args));
+  wrapped.createPost = async (...args) => strip(await db.createPost(...args));
+  return wrapped;
 }
 
 let warnedIgnored = false;
