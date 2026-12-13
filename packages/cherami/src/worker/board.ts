@@ -129,13 +129,42 @@ export function checkInputs(
   return { auth, webhooks: loadWebhooks(config, inputs.env) };
 }
 
+/** The database methods forwarded unchanged when images or comments are stripped below. */
+const FORWARDED_DATABASE_METHODS = [
+  "upsertUser",
+  "setVote",
+  "useHandoff",
+  "createSession",
+  "findSession",
+  "extendSession",
+  "deleteSession",
+  "countRequest",
+  "pruneExpired",
+] as const;
+
 /**
- * A copy of an adapter with its prototype kept, so a class-based adapter's prototype methods
- * (its session lookups, say) keep working on the copy the board wraps it in. Spreading the
- * adapter would copy only its own properties and lose them.
+ * A small facade over an adapter: a fresh object exposing only `methods` (plus any `overrides`),
+ * each forwarding to the original with it as the receiver, so `this` and native #private fields
+ * keep working however the adapter defines its methods (own, prototype, or getter). The adapter
+ * itself is never copied or written to, so read-only adapters work too, and anything not listed
+ * (an adapter's `comments` or `images`, say) is absent on the facade: nothing inherited leaks.
  */
-function copied<T extends object>(value: T): T {
-  return Object.create(Object.getPrototypeOf(value), Object.getOwnPropertyDescriptors(value)) as T;
+function forwarded<T extends object>(original: T, methods: readonly (keyof T)[], overrides: Partial<T> = {}): T {
+  const facade: Record<string, unknown> = {};
+  for (const method of methods) {
+    // Read through the original each time, so a getter on it runs with it as the receiver;
+    // functions are forwarded with it as theirs, other values (a sub-adapter) pass through.
+    Object.defineProperty(facade, method, {
+      enumerable: true,
+      get() {
+        const value = original[method] as unknown;
+        return typeof value === "function"
+          ? (...args: unknown[]) => (value as (...callArgs: unknown[]) => unknown).call(original, ...args)
+          : value;
+      },
+    });
+  }
+  return Object.assign(facade, overrides) as T;
 }
 
 /**
@@ -148,16 +177,20 @@ function withoutImages(db: Database): Database {
     const { imageCount: _count, images: _images, ...rest } = post;
     return rest as T;
   };
-  const wrapped = copied(db);
-  delete wrapped.images;
-  wrapped.listPosts = async (query) => {
-    const page = await db.listPosts(query);
-    return { ...page, posts: page.posts.map(strip) };
-  };
-  wrapped.getPost = async (...args) => strip(await db.getPost(...args));
-  wrapped.moderatePost = async (...args) => strip(await db.moderatePost(...args));
-  wrapped.createPost = async (...args) => strip(await db.createPost(...args));
-  return wrapped;
+  return forwarded(db, FORWARDED_DATABASE_METHODS, {
+    ...(db.comments
+      ? {
+          comments: forwarded(db.comments, ["list", "events", "postState", "find", "add", "delete", "setHidden"]),
+        }
+      : {}),
+    listPosts: async (query) => {
+      const page = await db.listPosts(query);
+      return { ...page, posts: page.posts.map(strip) };
+    },
+    getPost: async (...args) => strip(await db.getPost(...args)),
+    moderatePost: async (...args) => strip(await db.moderatePost(...args)),
+    createPost: async (...args) => strip(await db.createPost(...args)),
+  });
 }
 
 /**
@@ -170,23 +203,24 @@ function withoutComments(db: Database): Database {
     const { commentCount: _count, commentsLocked: _locked, ...rest } = post;
     return rest as T;
   };
-  const wrapped = copied(db);
-  delete wrapped.comments;
   const images = db.images;
-  if (images) {
-    const wrappedImages = copied(images);
-    wrappedImages.remove = async (...args) => strip(await images.remove(...args));
-    wrappedImages.restore = async (...args) => strip(await images.restore(...args));
-    wrapped.images = wrappedImages;
-  }
-  wrapped.listPosts = async (query) => {
-    const page = await db.listPosts(query);
-    return { ...page, posts: page.posts.map(strip) };
-  };
-  wrapped.getPost = async (...args) => strip(await db.getPost(...args));
-  wrapped.moderatePost = async (...args) => strip(await db.moderatePost(...args));
-  wrapped.createPost = async (...args) => strip(await db.createPost(...args));
-  return wrapped;
+  return forwarded(db, FORWARDED_DATABASE_METHODS, {
+    ...(images
+      ? {
+          images: forwarded(images, ["add", "find", "claimFiles", "forgetFiles"], {
+            remove: async (...args) => strip(await images.remove(...args)),
+            restore: async (...args) => strip(await images.restore(...args)),
+          }),
+        }
+      : {}),
+    listPosts: async (query) => {
+      const page = await db.listPosts(query);
+      return { ...page, posts: page.posts.map(strip) };
+    },
+    getPost: async (...args) => strip(await db.getPost(...args)),
+    moderatePost: async (...args) => strip(await db.moderatePost(...args)),
+    createPost: async (...args) => strip(await db.createPost(...args)),
+  });
 }
 
 let warnedIgnored = false;
