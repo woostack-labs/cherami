@@ -15,6 +15,8 @@ export default defineConfig({
     text: "Found a bug?",
     link: { label: "Report it on GitHub", href: "https://github.com/woostack-labs/cherami/issues" },
   },
+  // Anyone signed in can comment on a post; its changes show among the comments.
+  comments: "signed-in",
   theme: "./theme.css",
   // The GitHub mark on "Sign in with GitHub" instead of the logo.
   customCss: "./custom.css",
