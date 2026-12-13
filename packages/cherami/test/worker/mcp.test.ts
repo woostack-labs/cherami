@@ -4,12 +4,14 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { env } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import example from "../../../../examples/demo-host/cherami.config";
 import { SORTS, STATUSES } from "../../src/config/types";
 import { brandUrl, resolveConfig } from "../../src/config/resolve";
 import { createApp } from "../../src/worker/app";
 import type { AuthAdapter } from "../../src/worker/auth";
+import type { Database } from "../../src/worker/database";
+import { d1Database } from "../../src/worker/d1";
 import type { PostPage } from "../../src/worker/posts";
 import { LIMITS } from "../../src/worker/rate-limit";
 
@@ -26,6 +28,58 @@ const auth: AuthAdapter = {
   isAdmin: (user) => user.hostUserId === "admin",
 };
 const app = createApp({ auth: () => auth }, resolveConfig({ ...example, comments: "signed-in" }, brandUrl));
+
+/** A class adapter exposing its comments (and images) through prototype getters, as a host's class adapter might. */
+class GetterDatabase implements Database {
+  constructor(private readonly inner: Database) {}
+
+  get images() {
+    return this.inner.images!;
+  }
+  get comments() {
+    return this.inner.comments!;
+  }
+
+  listPosts(...args: Parameters<Database["listPosts"]>) {
+    return this.inner.listPosts(...args);
+  }
+  getPost(...args: Parameters<Database["getPost"]>) {
+    return this.inner.getPost(...args);
+  }
+  moderatePost(...args: Parameters<Database["moderatePost"]>) {
+    return this.inner.moderatePost(...args);
+  }
+  upsertUser(...args: Parameters<Database["upsertUser"]>) {
+    return this.inner.upsertUser(...args);
+  }
+  createPost(...args: Parameters<Database["createPost"]>) {
+    return this.inner.createPost(...args);
+  }
+  setVote(...args: Parameters<Database["setVote"]>) {
+    return this.inner.setVote(...args);
+  }
+  useHandoff(...args: Parameters<Database["useHandoff"]>) {
+    return this.inner.useHandoff(...args);
+  }
+  createSession(...args: Parameters<Database["createSession"]>) {
+    return this.inner.createSession(...args);
+  }
+  findSession(...args: Parameters<Database["findSession"]>) {
+    return this.inner.findSession(...args);
+  }
+  extendSession(...args: Parameters<Database["extendSession"]>) {
+    return this.inner.extendSession(...args);
+  }
+  deleteSession(...args: Parameters<Database["deleteSession"]>) {
+    return this.inner.deleteSession(...args);
+  }
+  countRequest(...args: Parameters<Database["countRequest"]>) {
+    return this.inner.countRequest(...args);
+  }
+  pruneExpired(...args: Parameters<Database["pruneExpired"]>) {
+    return this.inner.pruneExpired(...args);
+  }
+}
 const T0 = Date.UTC(2026, 10, 1);
 
 const fetchApp = (input: string | URL | Request, init?: RequestInit) => app.fetch(new Request(input, init), env);
@@ -243,6 +297,25 @@ describe("/mcp", () => {
     const offPost = (await call<{ post: object }>(plain, "get_post", { id: 2 })).value.post;
     expect(offPost).not.toHaveProperty("comments");
     expect(offPost).not.toHaveProperty("commentCount");
+  });
+
+  it("hides getter-exposed comments from get_post when comments are off, without calling list", async () => {
+    await env.DB.prepare(
+      "INSERT INTO comments (post_id, author_id, body, created_at, hidden_at, hidden_by) VALUES (2, 1, 'Getter comment', ?, NULL, NULL)",
+    )
+      .bind(T0 + 1000)
+      .run();
+    const inner = d1Database(env.DB);
+    const list = vi.spyOn(inner.comments!, "list");
+    const off = createApp(
+      { auth: () => auth, database: () => new GetterDatabase(inner) },
+      resolveConfig({ ...example, comments: false }, brandUrl),
+    );
+    const plain = await connect({}, "203.0.113.3", off);
+    const offPost = (await call<{ post: object }>(plain, "get_post", { id: 2 })).value.post;
+    expect(offPost).not.toHaveProperty("comments");
+    expect(JSON.stringify(offPost)).not.toContain("Getter comment");
+    expect(list).not.toHaveBeenCalled();
   });
 
   it("answers as the anonymous visitor even with an admin's session or a bearer token", async () => {
