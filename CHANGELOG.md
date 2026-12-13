@@ -2,17 +2,53 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-13
 
-Comments on posts, off unless you turn them on with the new `comments` setting, with the post's changes among them, and webhook events for them. Every board needs the new migration, `0006_comments.sql`, before it deploys, whether or not it turns comments on: the new version reads its table and columns on every page.
+Posts can have comments now, and a post's page lists its changes among them in one timeline. Comments are off unless you turn them on with the new `comments` setting (`"signed-in"`, `"authors"` or `"admins"`); see [Turn on comments](https://landing.cher-ami.workers.dev/docs/guides/comments/). The board can also send signed webhooks about posts, images and comments to your own endpoints, with the new `webhooks` config; see [Send webhooks](https://landing.cher-ami.workers.dev/docs/guides/webhooks/). Install it with `pnpm add github:woostack-labs/cherami#v0.8.0`.
 
-### Upgrade
+Boards on 0.7.0 keep working with no config change: sign-in, sessions, posts and votes work as before, and with `comments` and `webhooks` unset the board looks and behaves as before (the comment routes and the timeline answer 404, and nothing is sent). Every board does need the new migration, `0006_comments.sql`, before it deploys, whether or not it turns comments on: the new version reads its table and columns on every page, and a board that deploys before migrating answers 500 and `/api/health` reports `database_not_migrated`. If you wrote your own database adapter, or code beyond the config, see "If you wrote your own database adapter" and "Type changes" below.
 
-1. Install the new tag in the board. In the board's folder, `pnpm exec cherami upgrade` installs it and names the new migration.
-2. Apply the new migration, `0006_comments.sql`, to the deployed database, then deploy. On a Worker, `pnpm exec wrangler d1 migrations apply DB --remote`, then `pnpm exec wrangler deploy` (the `deploy` script `cherami init` writes runs both, in that order); on a Node server or Vercel, `cherami migrate`, which your deploy already runs. It adds the `comments` table and a `comments_locked` column on `posts` (0 for every existing post), and lets the admin record (`moderation_events`) hold comment events. On SQLite (D1, libSQL and Turso) that last part copies `moderation_events` into a new table with the new rules, keeping every row; on Postgres it changes the table's checks in place. A board that deploys before migrating answers 500 and `/api/health` reports `database_not_migrated`.
+### Upgrade from 0.7.0
+
+1. Install the new tag in the board. In the board's folder, `pnpm exec cherami upgrade` installs it and names the new migration; by hand, it's `pnpm add github:woostack-labs/cherami#v0.8.0`. Install the same tag in your app's server too if it uses `cherami/host`: `verifyWebhook` is new there, and an app that receives webhooks needs it.
+2. Apply the new migration, `0006_comments.sql`, to the deployed database, then deploy. Do it whether or not you turn comments on.
+
+   On Cloudflare Workers (D1), in the board's folder:
+
+   ```sh
+   pnpm exec wrangler d1 migrations apply DB --remote
+   pnpm exec wrangler deploy
+   ```
+
+   (Run the first command with `--local` instead to try it with `wrangler dev`. The `deploy` script `cherami init` writes, `pnpm run deploy`, runs both, in that order. The quick start's `wrangler.jsonc` points `migrations_dir` at the installed package's `dist/migrations`, which now includes `0006_comments.sql`, so Wrangler finds it by itself.)
+
+   On a Node server (libSQL, Turso or Postgres) or on Vercel, run `pnpm exec cherami migrate` (with `DATABASE_URL` set), which applies the package's migrations for that database, `0006_comments.sql` included, and skips any already applied; your deploy already runs it on Vercel, as part of its build command. On a Node server, rebuild with `pnpm exec cherami build` before the new version starts.
+
+   The migration adds the `comments` table and a `comments_locked` column on `posts` (0 for every existing post), and lets the admin record (`moderation_events`) hold comment events: locking and unlocking a post's comments, and hiding and unhiding one comment. On SQLite (D1, libSQL and Turso) that last part copies `moderation_events` into a new table with the new rules, keeping every row and id; on Postgres it changes the table's checks in place.
+
 3. Check the live board: `pnpm exec cherami check <board url>`.
 
-No config change is needed: without `comments`, the board looks and works as before. If you wrote your own database adapter, it keeps working on boards that leave comments off; see "Comments" in [Write a database adapter](https://landing.cher-ami.workers.dev/docs/guides/database-adapter/) to support them. If you run `databaseContract` from `cherami/testing` on it, its setup now returns `deletePost` beside `db`: a function that deletes a post straight in your database, as your host would, so the suite can check that a post's comments go with it.
+No config change is needed. With `comments` unset (its default is off) and `webhooks` unset, the board looks and works as before: no comments, no timeline on the post page, the comment routes and `GET /api/posts/:id/timeline` answer 404, and nothing is sent. To turn comments on, set `comments` and deploy (no further migration); to send webhooks, set `webhooks` and give each webhook's `secret` variable a `whsec_` secret, as [Send webhooks](https://landing.cher-ami.workers.dev/docs/guides/webhooks/) describes. A board on 0.5.0 or 0.6.0 can come straight to 0.8.0 with the same steps, applying `0006_comments.sql`; read 0.6.0's upgrade notes (its custom CSS changes) and 0.7.0's (`StoredFile.size`) for what changed in between.
+
+#### If you wrote your own database adapter
+
+- **Comments.** `Database.comments` is optional, and an adapter without it keeps working on boards that leave `comments` off. To support comments on, add a `comments` (`CommentRecords`) to your adapter: `list`, `events` (a post's recorded changes for its timeline), `postState`, `find`, `add`, `delete` and `setHidden`, as [Write a database adapter](https://landing.cher-ami.workers.dev/docs/guides/database-adapter/) describes. A board with comments on refuses to start with an adapter that has none. The built-in D1, libSQL and Postgres adapters already have it. With it, your `listPosts` and `getPost` also give each post with visible comments its `commentCount`, `getPost` gives a locked post `commentsLocked`, and `moderatePost` takes `commentsLocked`.
+- **`databaseContract` needs `deletePost`.** The setup your test passes to `databaseContract` from `cherami/testing` now returns `deletePost` beside `db`: a function that deletes a post straight in your database, as your host would (the board itself never deletes posts), so the suite can check that a post's comments go with it. A setup that returns only `{ db }` no longer type-checks.
+- **`images.find` must return `removedBy`** for `image.removed` webhooks, as under "Added" below: who removed the image (`{ hostUserId, displayName }`, or null when it isn't removed). Without it the board sends no `image.removed` events, and the contract suite checks for it, so a custom adapter's contract run fails until its `find` returns it (`LEFT JOIN` the user in `removed_by`, as the built-in adapters do). The built-in adapters fill it in.
+
+#### Labels
+
+- **The resolved `Labels` has 46 new required keys** for comments and the timeline: `commentsCount` (its `{ one, other }` forms are the only plural one among them), `commentsHeading`, `commentsEmpty`, `commentsShowMore`, `commentsLoadError`, `commentLabel`, `commentPlaceholder`, `commentSubmit`, `commentSending`, `commentRequired`, `commentTooLong`, `commentRateLimited`, `commentFailed`, `commentAdded`, `signInToComment`, `commentsSignInBody`, `commentsAuthorsOnly`, `commentsAdminsOnly`, `commentsClosed`, `lockComments`, `unlockComments`, `commentsLockedToast`, `commentsUnlockedToast`, `commentMenuFor`, `hideComment`, `unhideComment`, `commentHiddenToast`, `commentUnhiddenToast`, `deleteCommentAction`, `deleteCommentTitle`, `deleteCommentBody`, `deleteComment`, `deletingComment`, `commentDeletedToast`, `deleteCommentFailed`, `commentHiddenBy`, `timelineStatus`, `timelineCommentsLocked`, `timelineCommentsUnlocked`, `timelineEdited`, `timelineHidden`, `timelineUnhidden`, `timelineCommentHidden`, `timelineCommentUnhidden`, `timelineImageRemoved` and `timelineAdminOnly`. Breaking only for code that builds a whole `Labels` object, such as a test fixture: it has to provide them (or start from `DEFAULT_LABELS`, which has them). A config's `labels` takes any of them, all optional, so configs compile as before.
+
+Type changes, for code beyond the config:
+
+- New and optional, so existing code compiles: `CheramiConfig.comments` (`CommentsSetting`), `CheramiConfig.webhooks` (`WebhookConfig[]`), `PublicConfig.comments`, `BoardConfig.webhooks`, `Database.comments` (`CommentRecords`), `ImageRecord.removedBy`, `PostSummary.commentCount`, `PostDetail.commentsLocked`, `PostDetail.canComment`, `ModerationEvent.comment`, `ModerationChange.commentsLocked` and `BoardInputs.env`, as described above and under "Added".
+- `ModerationEvent.kind` can now be `"comments_locked"`, `"comments_unlocked"`, `"comment_hidden"` or `"comment_unhidden"` as well as the five it had. Breaking for an exhaustive `switch` over it.
+- New from `cherami`: the `PUBLIC_EVENT_KINDS` and `TIMELINE_EVENTS_MAX` constants, and the `CommentPage`, `CommentPostState`, `CommentRecord`, `CommentRecords`, `CommentsSetting`, `PostComment`, `TimelineEntry`, `TimelineEvent`, `TimelineEventRecord`, `TimelinePage` and `WebhookConfig` types.
+- New from `cherami/config`: the `COMMENT_MODES` constant and the `CommentsSetting` and `WebhookConfig` types.
+- New from `cherami/host`: `verifyWebhook(request, secret)`, the `WEBHOOK_EVENTS` constant, `WebhookVerificationError`, and the `WebhookPayload`, `WebhookPost`, `WebhookActor`, `WebhookComment` and `WebhookEventType` types. `WebhookPost` has the optional `commentCount` and `commentsLocked`, and `WebhookPayload` has `comment` on comment events.
+- Breaking for `cherami/testing` setups, as above: `ContractSubject` now requires `deletePost`.
+- Nothing else changed: `cherami/node`, `cherami/vercel`, `cherami/s3`, `cherami/vercel-blob` and the `cherami` CLI export no new types (`serve` and `createFunction` read webhook secrets from `process.env` themselves), and `FileStorage`, `PostQuery` and `AuthAdapter` have no new fields.
 
 ### Added
 
