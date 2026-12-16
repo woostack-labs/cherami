@@ -11,6 +11,7 @@
   },
   "ignorePatterns": ["**/dist/**", "**/.wrangler/**"],
   "rules": {
+    "max-lines": ["error", { "max": 600, "skipBlankLines": true, "skipComments": true }],
     "react/react-in-jsx-scope": "off",
     "import/no-unassigned-import": [
       "warn",
@@ -19,6 +20,21 @@
       }
     ]
   },
+  "overrides": [
+    {
+      // Files already over 600 lines when the limit came in. This list only shrinks: a file
+      // leaves it once it is split, and no file is added to it.
+      "files": [
+        "packages/cherami/src/web/components/Board.tsx",
+        "packages/cherami/src/worker/app.ts",
+        "packages/cherami/src/worker/d1/index.ts",
+        "packages/cherami/test/worker/database-contract.ts"
+      ],
+      "rules": {
+        "max-lines": ["warn", { "max": 600, "skipBlankLines": true, "skipComments": true }]
+      }
+    }
+  ],
   "settings": {
     "react": {
       "version": "19"

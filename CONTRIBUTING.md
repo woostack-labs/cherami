@@ -24,6 +24,7 @@ The README's [Develop](README.md#develop) and [Check](README.md#check) sections 
 - Keep a pull request to one change, and add or update the tests that prove it.
 - Title it as a [Conventional Commit](https://www.conventionalcommits.org/), such as `fix(board): keep the filter after a vote`, and note user-facing changes under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 - Component CSS uses only the theme contract's `--ca-*` properties; Stylelint enforces it.
+- Keep each source and test file under 600 lines, not counting blank lines and comments; `pnpm lint` fails a new file over that. Files that were already longer are on a baseline in `.oxlintrc.json`, which only shrinks: split one and take it off.
 - Start each new source file with its SPDX header. Most files are AGPL:
 
   ```ts
