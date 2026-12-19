@@ -113,7 +113,7 @@ interface Auth {
   /** Local sensitive UI scope. Never sent to the server. */
   privateGeneration: number;
   draft: ActiveDraft | null;
-  draftChecked: boolean;
+  draftVerification: AbortSignal | null;
   abandonDraft: () => void;
   /** False when the board has no host sign-in configured (read-only). */
   available: boolean;
@@ -350,7 +350,7 @@ export function AuthProvider(props: {
   }, [toastState, held]);
 
   const draftLost = useCallback(() => toast(labels.appDraftEnded), [toast, labels.appDraftEnded]);
-  const { draft, draftChecked, takeDraft } = useDraftSession(props.draftScope ?? currentDraftScope(), draftLost);
+  const { draft, draftVerification, takeDraft } = useDraftSession(props.draftScope ?? currentDraftScope(), draftLost);
   const abandonDraft = useCallback(() => takeDraft(null), [takeDraft]);
   const invalidatePrivate = useCallback(() => {
     privateEpoch.current += 1;
@@ -489,7 +489,7 @@ export function AuthProvider(props: {
       generation,
       privateGeneration,
       draft,
-      draftChecked,
+      draftVerification,
       abandonDraft,
       available: config.signIn !== null,
       appName,
@@ -563,7 +563,7 @@ export function AuthProvider(props: {
       generation,
       privateGeneration,
       draft,
-      draftChecked,
+      draftVerification,
       abandonDraft,
       invalidatePrivate,
       config.appDetails,

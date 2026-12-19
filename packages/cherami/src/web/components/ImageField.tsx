@@ -85,36 +85,38 @@ export function useImageUploads() {
       if (!entry) return;
       const { file } = entry;
       update(key, { state: "uploading", progress: 0, id: null });
-      let blob = entry.blob;
-      if (!blob) {
-        try {
-          blob = await prepareImage(file);
-        } catch {
-          // The browser couldn't read it as an image (unless it was removed meanwhile).
-          if (!files.current.has(key)) return;
-          drop(key);
-          refuse(null, file.name, "type");
-          return;
-        }
-        // Removed while it was being resized: it never uploads.
-        if (!files.current.has(key)) return;
-        if (!blob) {
-          drop(key);
-          refuse(null, file.name, "size");
-          return;
-        }
-        entry.blob = blob;
-      }
       const abort = new AbortController();
       entry.abort = abort;
       try {
-        const progress = (fraction: number) => update(key, { progress: Math.round(fraction * 100) });
+        let blob = entry.blob;
+        if (!blob) {
+          try {
+            blob = await prepareImage(file, abort.signal);
+          } catch {
+            // The browser couldn't read it as an image (unless it was removed meanwhile).
+            if (abort.signal.aborted) return;
+            drop(key);
+            refuse(null, file.name, "type");
+            return;
+          }
+          // Removed or closed while it was being resized: it never uploads.
+          if (abort.signal.aborted) return;
+          if (!blob) {
+            drop(key);
+            refuse(null, file.name, "size");
+            return;
+          }
+          entry.blob = blob;
+        }
+        const progress = (fraction: number) => {
+          if (!abort.signal.aborted) update(key, { progress: Math.round(fraction * 100) });
+        };
         const image = await uploadImage(blob, progress, abort.signal);
-        if (!files.current.has(key)) return;
+        if (abort.signal.aborted) return;
         finished.current += 1;
         update(key, { state: "done", progress: 100, id: image.id });
       } catch (error) {
-        if (!files.current.has(key) || abort.signal.aborted) return;
+        if (abort.signal.aborted) return;
         if (error instanceof ApiError && (error.status === 413 || error.status === 415)) {
           drop(key);
           refuse(null, file.name, error.status === 413 ? "size" : "type");
@@ -177,13 +179,21 @@ export function useImageUploads() {
     [commit],
   );
 
-  const reset = useCallback(() => {
+  // Safe during unmount: invalidate preparation, abort uploads, and free URLs without setting state.
+  const dispose = useCallback(() => {
     for (const entry of files.current.values()) entry.abort?.abort();
     files.current.clear();
     for (const pick of current.current) URL.revokeObjectURL(pick.url);
-    commit(() => []);
+    current.current = [];
+    finished.current = 0;
+    for (const done of waiting.current.splice(0)) done();
+  }, []);
+
+  const reset = useCallback(() => {
+    dispose();
+    setPicks([]);
     setErrors([]);
-  }, [commit]);
+  }, [dispose]);
 
   /** Waits for the uploads under way, then answers the images' IDs in order, or null when one failed. */
   const settled = useCallback(async () => {
@@ -213,6 +223,7 @@ export function useImageUploads() {
     retry,
     expire,
     reset,
+    dispose,
     settled,
   };
 }

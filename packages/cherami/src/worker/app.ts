@@ -280,13 +280,12 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     c.env.waitUntil?.(sending);
   }
 
-  // Health, for `cherami check` and uptime checks: whether the database answers with the tables
-  // this release's migrations make. It reads one page of posts the admin way and a session that
-  // can't exist, which touch every migration's tables, and says only "ok" or why not: no counts,
-  // posts, names or settings.
+  // Health for `cherami check` and uptime monitors. Check the ordinary tables as before, and
+  // probe the private schema without reading its rows only when the board enables app details.
   app.get("/api/health", async (c) => {
-    const { db } = c.get("board");
+    const { db, config } = c.get("board");
     const now = Date.now();
+    let checkingPrivateSchema = false;
     try {
       await db.listPosts({
         sort: "trending",
@@ -298,8 +297,13 @@ export function boardRoutes(boardConfig?: BoardConfig) {
         now,
       });
       await db.findSession("", now);
+      if (config.appDetails) {
+        checkingPrivateSchema = true;
+        await db.appDetails!.check();
+      }
     } catch (error) {
-      console.error("cherami: health check failed", error);
+      if (checkingPrivateSchema) console.error("cherami: health check failed (app details schema)");
+      else console.error("cherami: health check failed", error);
       const missing = /no such (table|column)|does not exist/i.test(errorText(error));
       return c.json({ error: missing ? "database_not_migrated" : "database_unavailable" }, 503, noStore);
     }

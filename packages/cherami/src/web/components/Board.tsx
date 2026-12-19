@@ -335,7 +335,7 @@ export function Board({ sort, status: requested, q, navigate, announce }: BoardP
         key={composer.draft?.id ?? "ordinary"}
         open={composer.open}
         draft={composer.draft}
-        draftChecked={composer.draftChecked}
+        draftVerification={composer.draftVerification}
         onClose={composer.close}
         onPosted={posted}
         returnFocus={composer.returnFocus}

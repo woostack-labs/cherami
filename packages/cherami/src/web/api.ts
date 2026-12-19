@@ -99,8 +99,17 @@ export async function exchangeLaunch(token: string) {
   return result;
 }
 
-export const checkDraftSession = async (binding: string, signal?: AbortSignal) =>
-  (await send<{ match: boolean }>("POST", "/api/feedback-drafts/check", { binding }, true, signal)).match === true;
+export async function checkDraftSession(binding: string, signal?: AbortSignal) {
+  const result = await send<{ match?: unknown } | null>(
+    "POST",
+    "/api/feedback-drafts/check",
+    { binding },
+    true,
+    signal,
+  );
+  if (typeof result?.match !== "boolean") throw new Error("session check did not return a result");
+  return result.match;
+}
 
 export async function fetchPrivateAppDetails(id: number, signal: AbortSignal): Promise<AppDetail[]> {
   const result = await send<{ fields: unknown }>("GET", `/api/admin/posts/${id}/app-details`, undefined, true, signal);

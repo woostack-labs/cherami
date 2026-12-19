@@ -35,10 +35,19 @@ const boardConfig = (url: string, host: Partial<NonNullable<CheramiConfig["host"
   host: { signInUrl: `${LANTERN}/sign-in?return_to={returnTo}`, adminUserIds: ["lantern-admin"], ...host },
 });
 
-async function database(migrated = true) {
+async function database(migrated: boolean | "through-0006" = true) {
   const client = createClient({ url: ":memory:" });
   clients.push(client);
-  if (migrated) await migrate(libsqlTarget(client), "src/worker/d1/migrations");
+  const target = libsqlTarget(client);
+  if (migrated)
+    await migrate(
+      {
+        ...target,
+        apply: (name, sql) =>
+          migrated === "through-0006" && !/^000[1-6]_/.test(name) ? Promise.resolve(false) : target.apply(name, sql),
+      },
+      "src/worker/d1/migrations",
+    );
   return { client, db: libsqlDatabase(client) };
 }
 
@@ -67,7 +76,7 @@ interface Setup {
   url?: string;
   checkAt?: string;
   config?: CheramiConfig;
-  migrated?: boolean;
+  migrated?: boolean | "through-0006";
   lantern?: Handler;
   board?: (handler: Handler) => Handler;
   options?: Partial<CheckOptions>;
@@ -149,6 +158,20 @@ describe("cherami check", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { steps } = await run({ migrated: false, options: { secret: undefined } });
     expect(failures(steps)).toEqual([PROBLEMS.notMigrated.problem]);
+  });
+
+  it("requires migration 0007 only on boards with private app details enabled", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const url = "https://lantern.example/feedback";
+    const config = { ...boardConfig(url), appDetails: true };
+    const oldSchema = { url, migrated: "through-0006", options: { secret: undefined } } as const;
+
+    expect(failures((await run(oldSchema)).steps)).toEqual([]);
+    expect(log).not.toHaveBeenCalled();
+    const { steps } = await run({ ...oldSchema, config });
+    expect(failures(steps)).toEqual([PROBLEMS.notMigrated.problem]);
+    expect(log).toHaveBeenCalledExactlyOnceWith("cherami: health check failed (app details schema)");
+    expect(failures((await run({ url, config, options: { secret: undefined } })).steps)).toEqual([]);
   });
 
   it("names a missing sign-in route", async () => {

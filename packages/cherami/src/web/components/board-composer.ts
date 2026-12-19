@@ -45,7 +45,7 @@ export function useBoardComposer() {
       close();
     },
     draft: auth.draft,
-    draftChecked: auth.draftChecked,
+    draftVerification: auth.draftVerification,
     open: composing || auth.draft !== null,
     close,
     returnFocus: () =>

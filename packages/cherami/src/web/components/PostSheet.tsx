@@ -30,7 +30,7 @@ export function PostSheet(props: {
   returnFocus: () => HTMLElement | null | false;
   editing?: Pick<PostDetail, "id" | "title" | "details" | "author"> | null;
   draft?: ActiveDraft | null;
-  draftChecked?: boolean;
+  draftVerification?: AbortSignal | null;
 }) {
   const { labels, images, newPostNote } = useConfig();
   const auth = useAuth();
@@ -38,10 +38,12 @@ export function PostSheet(props: {
   // The host's note is for new posts only, not an admin's edit.
   const note = editing ? undefined : newPostNote;
   const uploads = useImageUploads();
+  const disposeImages = uploads.dispose;
   const withImages = images && !editing;
   const draft = props.draft;
   const compact = Boolean(draft?.fields.length);
-  const verified = !draft || props.draftChecked;
+  const verification = props.draftVerification;
+  const verified = !draft || verification?.aborted === false;
   const [fields, setFields] = useState(() => draft?.fields ?? []);
   const [include, setInclude] = useState(false);
   const [inspecting, setInspecting] = useState(false);
@@ -61,8 +63,10 @@ export function PostSheet(props: {
   useLayoutEffect(
     () => () => {
       pending.current += 1;
+      // The board keys this sheet to the app draft. The inspector is only another view of it.
+      if (draft) disposeImages();
     },
-    [],
+    [draft, disposeImages],
   );
   const close = () => {
     if (draft && busy) return;
@@ -172,7 +176,13 @@ export function PostSheet(props: {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || waiting || !verified || inspecting) return;
-    if (draft && (event.nativeEvent as SubmitEvent).submitter !== submitButton.current) return;
+    if (
+      draft &&
+      (document.hidden ||
+        verification?.aborted ||
+        (event.nativeEvent as SubmitEvent).submitter !== submitButton.current)
+    )
+      return;
     const found = validate();
     setErrors(found);
     setMessage("");
@@ -189,6 +199,8 @@ export function PostSheet(props: {
       // The sheet was closed while it waited: nothing is posted, and the draft stays.
       if (press !== pending.current) return;
       setWaiting(false);
+      // A successful new check does not revive a Post pressed before the lock.
+      if (draft && (document.hidden || verification?.aborted)) return;
       if (!ids) return say(labels.imagesNotUploaded);
       imageIds = ids;
     }
