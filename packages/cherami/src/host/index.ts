@@ -7,6 +7,15 @@
 // Built on jose and Web APIs, so it runs in Workers and Node.
 import { exportJWK, importJWK, SignJWT, type CryptoKey, type JSONWebKeySet, type JWK, type KeyObject } from "jose";
 import { isOnBoard, parseLocation, type BoardLocation } from "../config/location.ts";
+import {
+  DRAFT_REGISTRATION_MAX_BYTES,
+  DRAFT_REGISTRATION_PATH,
+  DRAFT_REGISTRATION_TYPE,
+  parseAppDetails,
+  type AppDetail,
+} from "./app-details.ts";
+
+export type { AppDetail } from "./app-details.ts";
 
 export { verifyWebhook, WEBHOOK_EVENTS, WebhookVerificationError } from "./webhook.ts";
 export type { WebhookActor, WebhookComment, WebhookEventType, WebhookPayload, WebhookPost } from "./webhook.ts";
@@ -223,7 +232,7 @@ function checkUser(user: HostUser) {
   if (typeof user.name !== "string" || !user.name.trim()) throw new TypeError("cherami/host: user.name is empty");
 }
 
-export type LaunchUrlOptions = BoardAddress & {
+interface LaunchFields {
   /** The person signed in to your app. Only `id` and `name` reach the board. */
   user: HostUser;
   /**
@@ -236,7 +245,9 @@ export type LaunchUrlOptions = BoardAddress & {
   issuer?: string;
   /** Seconds until the token expires: 1 to 60, 60 by default. */
   expiresIn?: number;
-} & Signer;
+}
+
+export type LaunchUrlOptions = BoardAddress & LaunchFields & Signer;
 
 // Whitespace and control characters (the URL parser drops some of them, which could turn
 // "/\t/host" into "//host"), backslashes, and escaped slashes or backslashes.
@@ -269,24 +280,89 @@ function launchTarget(board: BoardLocation, path: string | undefined): URL {
  * shows "Signed in as {name}. Not you? Sign out" after a launch sign-in.
  */
 export async function createLaunchUrl(options: LaunchUrlOptions): Promise<string> {
-  const { user, issuer } = options;
+  const times = launchTimes(options);
+  return mintLaunchUrl(options, boardOf(options), times, crypto.randomUUID());
+}
+
+function launchTimes(options: LaunchUrlOptions) {
   const expiresIn = options.expiresIn ?? MAX_LAUNCH_LIFETIME;
   if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > MAX_LAUNCH_LIFETIME) {
     throw new RangeError(`cherami/host: expiresIn must be 1 to ${MAX_LAUNCH_LIFETIME} seconds`);
   }
-  checkUser(user);
-  const board = boardOf(options);
-  const now = Math.floor(Date.now() / 1000);
-  const jwt = new SignJWT({ name: user.name })
+  checkUser(options.user);
+  const iat = Math.floor(Date.now() / 1000);
+  return { iat, exp: iat + expiresIn };
+}
+
+async function mintLaunchUrl(
+  options: LaunchFields & Signer,
+  board: BoardLocation,
+  { iat, exp }: { iat: number; exp: number },
+  launchId: string,
+  draft = false,
+) {
+  const { user, issuer } = options;
+  const jwt = new SignJWT({ name: user.name, ...(draft ? { draft: true } : {}) })
     .setSubject(user.id)
     .setAudience(board.url)
-    .setIssuedAt(now)
-    .setExpirationTime(now + expiresIn)
-    .setJti(crypto.randomUUID());
+    .setIssuedAt(iat)
+    .setExpirationTime(exp)
+    .setJti(launchId);
   if (issuer) jwt.setIssuer(issuer);
   const url = launchTarget(board, options.path);
   url.hash = `${LAUNCH_PARAM}=${await signWith(jwt, options, LAUNCH_TOKEN_TYPE)}`;
   return url.href;
+}
+
+export type FeedbackDraftLaunchOptions = BoardAddress &
+  Signer &
+  Omit<LaunchFields, "path"> & {
+    /** Only allowlisted, non-sensitive text supplied by your server for this invocation. */
+    fields?: readonly AppDetail[];
+    /** Optional in-process board handler when your Worker serves both the app and the board. */
+    register?: (request: Request) => Promise<Response>;
+  };
+
+/**
+ * Stages one feedback draft and returns a short-lived bearer URL to open directly for the signed-in
+ * user. Call only on your server. No field is put in the URL. The board must enable app details.
+ */
+export async function createFeedbackDraftLaunch(options: FeedbackDraftLaunchOptions): Promise<string> {
+  const fields = parseAppDetails(options.fields === undefined ? [] : options.fields);
+  if (!fields) throw new TypeError("cherami/host: invalid app details");
+  const board = boardOf(options);
+  if (!board.url.startsWith("https://")) throw new TypeError("cherami/host: feedback draft launch needs HTTPS");
+  const times = launchTimes(options);
+  const id = crypto.randomUUID();
+  try {
+    const launch = await mintLaunchUrl({ ...options, path: "/" }, board, times, id, true);
+    const registration = new SignJWT({ fields })
+      .setSubject(options.user.id)
+      .setAudience(board.url)
+      .setIssuedAt(times.iat)
+      .setExpirationTime(times.exp)
+      .setJti(id);
+    if (options.issuer) registration.setIssuer(options.issuer);
+    const body = JSON.stringify({ token: await signWith(registration, options, DRAFT_REGISTRATION_TYPE) });
+    if (new TextEncoder().encode(body).length > DRAFT_REGISTRATION_MAX_BYTES) throw new Error();
+    const request = new Request(`${board.url}${DRAFT_REGISTRATION_PATH}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "cache-control": "no-store" },
+      body,
+      // Refuse redirects instead of forwarding the signed body. Manual also works on Workers
+      // without the fetch_redirect_error compatibility flag.
+      redirect: "manual",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    });
+    const response = await (options.register ? options.register(request) : fetch(request));
+    await response.body?.cancel().catch(() => {});
+    if (response.status !== 201 || response.redirected || Date.now() >= times.exp * 1000) throw new Error();
+    return launch;
+  } catch {
+    // A response, exception or URL from a transport may contain credentials or details.
+    throw new Error("cherami/host: feedback draft could not be opened; check the board setup or try again");
+  }
 }
 
 /**

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
-import { ApiError, createPost, moderate, type PostDetail } from "../api";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
+import { ApiError, createDraftPost, createPost, moderate, type PostDetail } from "../api";
+import type { ActiveDraft } from "../draft-session";
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { charCount, fill, waitText } from "../format";
+import { AppDetailFields } from "./AppDetailFields";
 import { ImageField, imageFiles, useImageUploads } from "./ImageField";
 import { Sheet } from "./Sheet";
 
@@ -27,6 +29,8 @@ export function PostSheet(props: {
   onPosted: (post: PostDetail) => void;
   returnFocus: () => HTMLElement | null | false;
   editing?: Pick<PostDetail, "id" | "title" | "details" | "author"> | null;
+  draft?: ActiveDraft | null;
+  draftVerification?: AbortSignal | null;
 }) {
   const { labels, images, newPostNote } = useConfig();
   const auth = useAuth();
@@ -34,12 +38,42 @@ export function PostSheet(props: {
   // The host's note is for new posts only, not an admin's edit.
   const note = editing ? undefined : newPostNote;
   const uploads = useImageUploads();
+  const disposeImages = uploads.dispose;
   const withImages = images && !editing;
+  const draft = props.draft;
+  const compact = Boolean(draft?.fields.length);
+  const verification = props.draftVerification;
+  const verified = !draft || verification?.aborted === false;
+  const [fields, setFields] = useState(() => draft?.fields ?? []);
+  const [include, setInclude] = useState(false);
+  const [inspecting, setInspecting] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const consentHelp = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const composerScroll = useRef<HTMLDivElement>(null);
+  const reviewScroll = useRef<HTMLDivElement>(null);
+  const savedScroll = useRef(0);
+  const nextFocus = useRef<"heading" | "composer" | number | null>(null);
   // Post was pressed while images were still uploading: it posts once they finish.
   const [waiting, setWaiting] = useState(false);
   // Each Post press, so closing the sheet while it waits for uploads drops that post.
   const pending = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      pending.current += 1;
+      // The board keys this sheet to the app draft. The inspector is only another view of it.
+      if (draft) disposeImages();
+    },
+    [draft, disposeImages],
+  );
   const close = () => {
+    if (draft && busy) return;
+    if (inspecting) {
+      backToDraft();
+      return;
+    }
     pending.current += 1;
     setWaiting(false);
     props.onClose();
@@ -68,6 +102,50 @@ export function PostSheet(props: {
   const titleRef = useRef<HTMLInputElement>(null);
   const detailsRef = useRef<HTMLTextAreaElement>(null);
   const messageRef = useRef<HTMLParagraphElement>(null);
+  const backToDraft = () => {
+    nextFocus.current = "composer";
+    setInspecting(false);
+  };
+  const removeDetails = (index?: number) => {
+    const rest = index === undefined ? [] : fields.filter((_, i) => i !== index);
+    setFields(rest);
+    if (rest.length) nextFocus.current = Math.min(index!, rest.length - 1);
+    else {
+      setInclude(false);
+      backToDraft();
+    }
+    setAnnouncement(
+      index === undefined ? labels.allDetailsRemoved : fill(labels.detailRemoved, { label: fields[index]!.label }),
+    );
+  };
+
+  useLayoutEffect(() => {
+    if (!verified || nextFocus.current === null) return;
+    const where = nextFocus.current;
+    nextFocus.current = null;
+    if (where === "heading") heading.current?.focus({ preventScroll: true });
+    else if (where === "composer") {
+      if (composerScroll.current) composerScroll.current.scrollTop = savedScroll.current;
+      if (reviewButton.current) reviewButton.current.focus({ preventScroll: true });
+      else detailsRef.current?.focus();
+    } else {
+      reviewScroll.current?.querySelectorAll<HTMLButtonElement>("li button")[where]?.focus();
+    }
+  }, [fields, inspecting, verified]);
+  useLayoutEffect(() => {
+    if (!compact || inspecting || !props.open || CSS.supports("field-sizing", "content")) return;
+    const textarea = detailsRef.current;
+    if (!textarea) return;
+    const fit = () => {
+      textarea.style.height = "auto";
+      const border = textarea.offsetHeight - textarea.clientHeight;
+      textarea.style.height = `${textarea.scrollHeight + border}px`;
+    };
+    fit();
+    addEventListener("resize", fit);
+    return () => removeEventListener("resize", fit);
+  }, [compact, inspecting, props.open, values.details]);
+
   // A message that the post or the edit wasn't saved takes focus, so it is read out.
   useEffect(() => {
     if (shown) messageRef.current?.focus();
@@ -97,7 +175,14 @@ export function PostSheet(props: {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || waiting) return;
+    if (busy || waiting || !verified || inspecting) return;
+    if (
+      draft &&
+      (document.hidden ||
+        verification?.aborted ||
+        (event.nativeEvent as SubmitEvent).submitter !== submitButton.current)
+    )
+      return;
     const found = validate();
     setErrors(found);
     setMessage("");
@@ -106,28 +191,38 @@ export function PostSheet(props: {
       return;
     }
     // Post waits for images still uploading, and is refused while one has failed.
+    const press = ++pending.current;
     let imageIds: string[] = [];
     if (withImages) {
-      const press = ++pending.current;
       if (uploads.uploading) setWaiting(true);
       const ids = await uploads.settled();
       // The sheet was closed while it waited: nothing is posted, and the draft stays.
       if (press !== pending.current) return;
       setWaiting(false);
+      // A successful new check does not revive a Post pressed before the lock.
+      if (draft && (document.hidden || verification?.aborted)) return;
       if (!ids) return say(labels.imagesNotUploaded);
       imageIds = ids;
     }
     setBusy(true);
     try {
+      const input = { ...values, ...(imageIds.length ? { images: imageIds } : {}) };
       const post = editing
         ? await moderate(editing.id, values)
-        : await createPost({ ...values, ...(imageIds.length ? { images: imageIds } : {}) });
+        : draft
+          ? await createDraftPost(input, draft.binding, include ? fields : null)
+          : await createPost(input);
+      if (draft && press !== pending.current) return;
       setValues({ title: "", details: "" });
       uploads.reset();
       if (!editing) auth.notePostOrVote();
       props.onPosted(post);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
+      if (draft && press !== pending.current) return;
+      if (draft && error instanceof ApiError && error.body.error === "draft_session_changed") {
+        props.onClose();
+        auth.toast(labels.appDraftEnded);
+      } else if (error instanceof ApiError && error.status === 401) {
         props.onClose();
         auth.sessionEnded();
       } else if (editing && error instanceof ApiError && error.status === 403) {
@@ -139,6 +234,12 @@ export function PostSheet(props: {
         // The uploads expired or were refused: each must upload again.
         uploads.expire();
         say(labels.imagesNotUploaded);
+      } else if (draft) {
+        const uncertain =
+          !(error instanceof ApiError) ||
+          error.body.error === "post_outcome_unknown" ||
+          (error.status >= 500 && error.body.error !== "app_details_unavailable");
+        say(uncertain ? labels.appDraftPostUnknown : labels.appDetailsPostFailed);
       } else {
         // A failed save keeps every edit.
         say(editing ? labels.saveFailed : labels.postFailed);
@@ -179,9 +280,24 @@ export function PostSheet(props: {
           )}
         </label>
         {name === "title" ? (
-          <input {...shared} ref={titleRef} autoComplete="off" enterKeyHint="next" />
+          <input
+            {...shared}
+            ref={titleRef}
+            autoComplete="off"
+            enterKeyHint="next"
+            onKeyDown={
+              draft
+                ? (event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      detailsRef.current?.focus();
+                    }
+                  }
+                : undefined
+            }
+          />
         ) : (
-          <textarea {...shared} ref={detailsRef} rows={4} />
+          <textarea {...shared} ref={detailsRef} rows={compact ? 2 : 4} />
         )}
         {error || showCount ? (
           <div className="ca-field-foot">
@@ -201,17 +317,107 @@ export function PostSheet(props: {
     );
   };
 
+  const content = (
+    <>
+      {message ? (
+        <p className="ca-form-message" role="alert" tabIndex={-1} ref={messageRef}>
+          {message}
+        </p>
+      ) : null}
+      {note ? (
+        <p data-ca="post-note">
+          {note.text}
+          {note.link ? (
+            <>
+              {" "}
+              <a href={note.link.href} target="_blank" rel="noopener noreferrer">
+                {note.link.label}
+              </a>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      {field("title")}
+      {field("details")}
+      {withImages ? <ImageField uploads={uploads} onChange={() => setMessage("")} compact={compact} /> : null}
+      {draft?.unavailable ? <output className="ca-draft-helper">{labels.appDetailsExpired}</output> : null}
+      {verified && fields.length ? (
+        <div className="ca-draft-consent">
+          <label>
+            <input
+              type="checkbox"
+              checked={include}
+              onChange={(event) => setInclude(event.target.checked)}
+              disabled={waiting || busy}
+              aria-describedby={consentHelp}
+            />
+            {labels.includeAppDetails}
+          </label>
+          <div className="ca-draft-consent-info">
+            <p id={consentHelp}>{labels.appDetailsPrivacy}</p>
+            <button
+              type="button"
+              className="ca-button"
+              data-kind="quiet"
+              ref={reviewButton}
+              disabled={waiting || busy}
+              onClick={() => {
+                savedScroll.current = composerScroll.current?.scrollTop ?? 0;
+                nextFocus.current = "heading";
+                setInspecting(true);
+              }}
+            >
+              {labels.seeAppDetails}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+  const buttons = (
+    <>
+      <button type="button" className="ca-button" data-kind="quiet" onClick={close} disabled={Boolean(draft && busy)}>
+        {labels.cancel}
+      </button>
+      <button
+        type="submit"
+        className="ca-button"
+        data-kind="primary"
+        ref={submitButton}
+        disabled={busy || !verified}
+        aria-disabled={waiting || undefined}
+      >
+        {editing
+          ? busy
+            ? labels.saving
+            : labels.save
+          : waiting
+            ? labels.imagesStillUploading
+            : busy
+              ? labels.posting
+              : labels.post}
+      </button>
+    </>
+  );
+
   return (
     <Sheet
       open={props.open}
-      title={editing ? labels.editPost : labels.newPostTitle}
+      title={inspecting ? labels.appDetailsTitle : editing ? labels.editPost : labels.newPostTitle}
       onClose={close}
       initialFocus={titleRef}
       finalFocus={props.returnFocus}
+      compact={compact}
+      {...(compact ? { titleRef: heading } : {})}
+      {...(inspecting ? { closeLabel: labels.backToDraft } : {})}
+      closeDisabled={Boolean(draft && busy)}
+      keepOnOutsidePress={inspecting || Boolean(draft && busy)}
     >
       <form
         data-ca="post-form"
         noValidate
+        hidden={inspecting}
+        {...(compact ? { autoComplete: "off" } : {})}
         onSubmit={(event) => void submit(event)}
         onPaste={(event: ClipboardEvent) => {
           // Pasted images join the Images field; pasted text stays text.
@@ -222,55 +428,48 @@ export function PostSheet(props: {
           setMessage("");
         }}
       >
-        {message ? (
-          <p className="ca-form-message" role="alert" tabIndex={-1} ref={messageRef}>
-            {message}
-          </p>
-        ) : null}
-        {note ? (
-          <p data-ca="post-note">
-            {note.text}
-            {note.link ? (
-              <>
-                {" "}
-                <a href={note.link.href} target="_blank" rel="noopener noreferrer">
-                  {note.link.label}
-                </a>
-              </>
-            ) : null}
-          </p>
-        ) : null}
-        {field("title")}
-        {field("details")}
-        {withImages ? <ImageField uploads={uploads} onChange={() => setMessage("")} /> : null}
+        {compact ? (
+          <div className="ca-draft-content ca-draft-scroll" ref={composerScroll}>
+            {content}
+          </div>
+        ) : (
+          content
+        )}
         <div className="ca-form-actions">
           {editing ? (
             <span className="ca-posting-as">{fill(labels.editNote, { author: editing.author.displayName })}</span>
           ) : auth.viewer ? (
             <span className="ca-posting-as">{fill(labels.postingAs, { name: auth.viewer.displayName })}</span>
           ) : null}
-          <button type="button" className="ca-button" data-kind="quiet" onClick={close}>
-            {labels.cancel}
-          </button>
-          <button
-            type="submit"
-            className="ca-button"
-            data-kind="primary"
-            disabled={busy}
-            aria-disabled={waiting || undefined}
-          >
-            {editing
-              ? busy
-                ? labels.saving
-                : labels.save
-              : waiting
-                ? labels.imagesStillUploading
-                : busy
-                  ? labels.posting
-                  : labels.post}
-          </button>
+          {compact ? <div className="ca-draft-action-buttons">{buttons}</div> : buttons}
         </div>
       </form>
+      {inspecting ? (
+        <>
+          <div className="ca-draft-review ca-draft-scroll" ref={reviewScroll}>
+            {verified ? (
+              <>
+                <p>{labels.appDetailsReview}</p>
+                <AppDetailFields fields={fields} onRemove={removeDetails} />
+              </>
+            ) : (
+              <output>{labels.appDetailsCheck}</output>
+            )}
+          </div>
+          {verified ? (
+            <div className="ca-draft-review-actions">
+              <button type="button" className="ca-button" data-kind="quiet" onClick={() => removeDetails()}>
+                {labels.removeAllDetails}
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+      {compact ? (
+        <output className="ca-visually-hidden" aria-atomic="true">
+          {announcement}
+        </output>
+      ) : null}
     </Sheet>
   );
 }

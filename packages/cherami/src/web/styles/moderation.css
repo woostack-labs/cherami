@@ -57,6 +57,12 @@
     font-size: var(--ca-font-size-sm);
     outline: none;
   }
+  [data-ca="admin-menu"][data-private-action] {
+    /* Base UI measures the available space on the chosen side. Keep the extra row reachable. */
+    max-height: var(--available-height);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   [data-ca="admin-menu-item"] {
     display: grid;
     grid-template-columns: var(--ca-size-icon) minmax(0, 1fr);

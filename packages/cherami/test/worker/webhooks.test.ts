@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import example from "../../../../examples/demo-host/cherami.config";
 import { brandUrl, resolveConfig } from "../../src/config/resolve";
 import type { CheramiConfig, WebhookConfig } from "../../src/config/types";
-import { verifyWebhook, type WebhookPayload } from "../../src/host";
+import { createFeedbackDraftLaunch, verifyWebhook, type WebhookPayload } from "../../src/host";
 import { createApp } from "../../src/worker/app";
 import type { AuthAdapter } from "../../src/worker/auth";
 import { IMAGE_DELETE_AFTER } from "../../src/worker/database";
@@ -133,6 +133,74 @@ describe("with webhooks unset", () => {
 });
 
 describe("each event", () => {
+  it("sends only the ordinary post event for a contextual post with an ordinary image", async () => {
+    const url = "https://feedback.example.test";
+    const secret = "a-test-secret-with-at-least-thirty-two-bytes";
+    const { origin: _origin, ...base } = example;
+    const app = createApp(
+      {},
+      resolveConfig(
+        {
+          ...base,
+          url,
+          appDetails: true,
+          webhooks: [{ url: RECEIVER, secret: "HOOK_SECRET" }],
+        },
+        brandUrl,
+      ),
+    );
+    const send = (request: Request) => app.fetch(request, { ...bindings, CHERAMI_SECRET: secret }, ctx);
+    const body = (path: string, value: unknown, cookie = "") =>
+      send(
+        new Request(`${url}${path}`, {
+          method: "POST",
+          body: JSON.stringify(value),
+          headers: { origin: url, cookie, "content-type": "application/json" },
+        }),
+      );
+    const fields = [{ label: "Private build", value: "PRIVATE-CANARY-15" }];
+    const launch = await createFeedbackDraftLaunch({
+      boardUrl: url,
+      secret,
+      user: { id: "member", name: "Maya R." },
+      fields,
+      register: send,
+    });
+    const token = new URLSearchParams(new URL(launch).hash.slice(1)).get("launch");
+    const signedIn = await body("/api/session/launch", { token });
+    expect(signedIn.status).toBe(200);
+    expect(deliveries).toEqual([]);
+    const cookie = (signedIn.headers.get("set-cookie") ?? "").split(";")[0]!;
+    const { draft } = await signedIn.json<{ draft: { binding: string } }>();
+    const upload = await send(
+      new Request(`${url}/api/images`, {
+        method: "POST",
+        body: PNG,
+        headers: { origin: url, cookie, "content-type": "application/octet-stream" },
+      }),
+    );
+    expect(upload.status).toBe(201);
+    const { image } = await upload.json<{ image: { id: string } }>();
+    const saved = await body(
+      "/api/feedback-drafts/post",
+      {
+        post: { title: "Image with feedback", images: [image.id] },
+        includeAppDetails: true,
+        binding: draft.binding,
+        fields,
+      },
+      cookie,
+    );
+    expect(saved.status).toBe(201);
+    const output = await events();
+    expect(output).toHaveLength(1);
+    expect(output[0]).toMatchObject({
+      type: "post.created",
+      post: { title: "Image with feedback", images: [{ id: image.id }] },
+    });
+    expect(JSON.stringify(deliveries)).not.toMatch(/Private build|PRIVATE-CANARY-15|appDetails|hasAppDetails/);
+  });
+
   it("sends post.created, signed, with the post, the board and who posted it", async () => {
     const member = await signIn("member");
     const post = await createPost(withHooks, member, { title: "Dark mode", details: "Please." });

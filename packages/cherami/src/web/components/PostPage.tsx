@@ -11,6 +11,7 @@ import { ChevronLeft, Eye } from "./icons";
 import { Link } from "./Link";
 import { ModerationRecord, PostMenu, useImageRemoval, useModerate } from "./Moderation";
 import { PostImages } from "./PostImages";
+import { PrivateAppDetails } from "./PrivateAppDetails";
 import { StatusBadge } from "./parts";
 import { PostSheet } from "./PostSheet";
 import { VoteButton } from "./Vote";
@@ -36,6 +37,9 @@ export function PostPage({
   const [changed, setChanged] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const moreButton = useRef<HTMLDivElement>(null);
+  const [privateOpenFor, setPrivateOpenFor] = useState<string | null>(null);
+  const privateScope = `${id}:${generation}:${auth.privateGeneration}`;
+  const privateAvailable = config.appDetails && admin && auth.notice !== "progress";
   const [attempt, setAttempt] = useState(0);
   const request = `${id} ${attempt} ${generation}`;
   const [result, setResult] = useState<{ request: string; state: State }>({ request: "", state: { kind: "loading" } });
@@ -150,6 +154,7 @@ export function PostPage({
               onStatus={(next) => void changeStatus(next)}
               onEdit={() => setEditOpen(true)}
               onHidden={(hidden) => void setHidden(hidden)}
+              {...(privateAvailable ? { onPrivateDetails: () => setPrivateOpenFor(privateScope) } : {})}
               {...(commentsOn
                 ? { comments: { locked: post.commentsLocked === true, onLock: (locked) => void setLocked(locked) } }
                 : {})}
@@ -205,6 +210,15 @@ export function PostPage({
           <VoteButton post={post} withWord />
         </div>
       </article>
+      {privateAvailable ? (
+        <PrivateAppDetails
+          key={privateScope}
+          id={id}
+          open={privateOpenFor === privateScope}
+          close={() => setPrivateOpenFor(null)}
+          returnFocus={() => moreButton.current?.querySelector<HTMLElement>(".ca-row-action") ?? null}
+        />
+      ) : null}
       {commentsOn ? <Comments post={post} onPost={show} onLock={(locked) => void setLocked(locked)} /> : null}
       {admin ? (
         <PostSheet

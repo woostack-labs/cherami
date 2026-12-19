@@ -39,12 +39,12 @@ export interface Identity {
 
 const ANONYMOUS: Identity = { viewer: { kind: "anonymous" }, renewedCookie: null };
 
-export async function getViewer(request: Request, board: Board, now = Date.now()): Promise<Identity> {
+export async function getViewer(request: Request, board: Board, now = Date.now(), renew = true): Promise<Identity> {
   const { basePath } = board.config;
   const token = readSessionToken(request, basePath);
   // Without an auth adapter nobody can sign in, so no session counts.
   if (!token || !board.auth) return ANONYMOUS;
-  const session = await resumeSession(board.db, token, now);
+  const session = await resumeSession(board.db, token, now, renew);
   if (!session) return ANONYMOUS;
   const user = { hostUserId: session.hostUserId, displayName: session.displayName };
   return {

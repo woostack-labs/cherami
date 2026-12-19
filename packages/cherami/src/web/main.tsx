@@ -6,6 +6,7 @@ import "./styles/sign-in.css";
 import "./styles/moderation.css";
 import "./styles/images.css";
 import "./styles/comments.css";
+import "./styles/app-details.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { PublicConfig } from "../config/types";

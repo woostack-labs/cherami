@@ -32,6 +32,7 @@ export default defineConfig({
   },
   // Image uploads, kept in the R2 bucket bound as IMAGES (apps/app's wrangler.jsonc; a local bucket in dev).
   images: true,
+  appDetails: typeof process !== "undefined" && process.env.APP_DETAILS_DEMO === "on",
   // Comments under each post, from anyone signed in.
   comments: "signed-in",
   labels: {

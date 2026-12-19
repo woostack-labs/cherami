@@ -57,18 +57,19 @@ export const clearedSessionCookie = (basePath = "") => {
 export async function startSession(db: Database, userId: number, now = Date.now()) {
   const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const expiresAt = now + SESSION_TTL;
-  await db.createSession({ idHash: await sha256(token), userId, expiresAt }, now);
-  return { token, expiresAt };
+  const idHash = await sha256(token);
+  await db.createSession({ idHash, userId, expiresAt }, now);
+  return { token, expiresAt, idHash };
 }
 
 /** The live session a cookie value names, renewed when past half its life. */
-export async function resumeSession(db: Database, token: string, now = Date.now()) {
+export async function resumeSession(db: Database, token: string, now = Date.now(), renew = true) {
   if (!/^[\w-]{43}$/.test(token)) return null;
   const idHash = await sha256(token);
   const session = await db.findSession(idHash, now);
   if (!session) return null;
   let renewedUntil: number | null = null;
-  if (session.expiresAt - now <= RENEW_BELOW) {
+  if (renew && session.expiresAt - now <= RENEW_BELOW) {
     renewedUntil = now + SESSION_TTL;
     await db.extendSession(idHash, renewedUntil);
   }

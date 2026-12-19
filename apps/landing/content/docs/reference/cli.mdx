@@ -282,7 +282,7 @@ The test user never posts, votes or moderates, and the check never touches a pos
 | `--issuer <issuer>` | The board's `host.issuer`, when it sets one. Default: the one in `cherami.config.ts` here.                                                                  |
 | `--config <path>`   | The board's config, for `host.jwksUrl`, `host.issuer` and `host.algorithms`. Default: `cherami.config.ts`, when the folder has one.                         |
 
-`/api/health` answers `{ "status": "ok" }`, or 503 with `{ "error": "database_not_migrated" }` or `{ "error": "database_unavailable" }`, and logs `cherami: health check failed` with the database's error. It reads one page of posts and a session that can't exist, which needs every migration's tables, and tells nothing else: no counts, posts, names or settings. An uptime monitor can use it too.
+`/api/health` answers `{ "status": "ok" }`, or 503 with `{ "error": "database_not_migrated" }` or `{ "error": "database_unavailable" }`. It reads one page of posts and looks up a session that can't exist, without returning any rows. With `appDetails` on, it also checks that migration `0007`'s tables and columns are present without reading their rows or logging the database error from that check. With the setting off, it does not check those tables. An uptime monitor can use the route too.
 
 | Exit code | Means                                                  |
 | --------- | ------------------------------------------------------ |

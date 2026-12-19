@@ -7,7 +7,6 @@ import {
   IMAGE_UNDO_WINDOW,
   IMAGE_UPLOAD_TTL,
   InvalidCursor,
-  InvalidImages,
   TIMELINE_EVENTS_MAX,
   TRENDING_WINDOW,
   type CommentRecord,
@@ -17,7 +16,9 @@ import {
   type PostQuery,
   type SessionRecord,
 } from "../database";
-import { IMAGES_PER_POST } from "../images";
+import type { AppDetail } from "../../host/app-details";
+import { sqliteAppDetails } from "./app-details";
+import { insertPost } from "./create-post";
 import {
   excerpt,
   imageUrl,
@@ -25,6 +26,7 @@ import {
   queryWords,
   type ModerationEvent,
   type PostDetail,
+  type PostInput,
   type PostPage,
   type PostSummary,
 } from "../posts";
@@ -56,6 +58,12 @@ export function d1Database(db: D1Database): Database {
 
 /** The adapter over any `SqlDatabase`: D1, or libSQL through ../libsql. */
 export function sqlDatabase(db: SqlDatabase): Database {
+  const createPost = async (authorId: number, input: PostInput, now: number, fields?: AppDetail[]) => {
+    const id = await insertPost(db, authorId, input, now, fields);
+    const post = await getPost(db, id, authorId, false);
+    if (!post) throw new Error("new post not found");
+    return post;
+  };
   return {
     listPosts: (query) => listPosts(db, query),
     getPost: (id, viewerId, options) => getPost(db, id, viewerId, options?.includeHidden ?? false),
@@ -136,66 +144,8 @@ export function sqlDatabase(db: SqlDatabase): Database {
       return row.id;
     },
 
-    async createPost(authorId, input, now) {
-      const images = input.images ?? [];
-      if (images.length > IMAGES_PER_POST) throw new InvalidImages();
-      const allAttachable = async () => {
-        const row = await db
-          .prepare(
-            `SELECT COUNT(*) AS n FROM post_images WHERE id IN (SELECT value FROM json_each(?)) AND ${ATTACHABLE}`,
-          )
-          .bind(JSON.stringify(images), authorId, now - IMAGE_UPLOAD_TTL)
-          .first<{ n: number }>();
-        return row?.n === images.length;
-      };
-      if (images.length && !(await allAttachable())) throw new InvalidImages();
-      // One batch is one transaction: the post, its images and its author's vote are written
-      // together or not at all. UPDATE leaves last_insert_rowid() alone, so it stays the post's id
-      // until the vote is inserted.
-      const attach = images.map((id, position) =>
-        db
-          .prepare(`UPDATE post_images SET post_id = last_insert_rowid(), position = ? WHERE id = ? AND ${ATTACHABLE}`)
-          .bind(position, id, authorId, now - IMAGE_UPLOAD_TTL),
-      );
-      // If an image was claimed for deletion since the check above, setting the title to null
-      // breaks its NOT NULL constraint, which rolls the whole batch back.
-      const guard = images.length
-        ? [
-            db
-              .prepare(
-                `UPDATE posts SET title = NULL WHERE id = last_insert_rowid()
-                 AND (SELECT COUNT(*) FROM post_images WHERE post_id = last_insert_rowid()) <> ?`,
-              )
-              .bind(images.length),
-          ]
-        : [];
-      const statements = [
-        db
-          .prepare(
-            "INSERT INTO posts (title, details, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
-          )
-          .bind(input.title, input.details, authorId, now, now),
-        ...attach,
-        ...guard,
-        db
-          .prepare("INSERT INTO votes (post_id, user_id, created_at) VALUES (last_insert_rowid(), ?, ?)")
-          .bind(authorId, now),
-      ];
-      let inserted;
-      try {
-        [inserted] = await db.batch<{ id: number }>(statements);
-      } catch (error) {
-        // The batch rolled back. If an image stopped being attachable meanwhile (a prune claimed
-        // it), that was the guard: the post loses the race like any refused image.
-        if (images.length && !(await allAttachable())) throw new InvalidImages();
-        throw error;
-      }
-      const id = inserted?.results[0]?.id;
-      if (id === undefined) throw new Error("post insert returned no row");
-      const post = await getPost(db, id, authorId, false);
-      if (!post) throw new Error("new post not found");
-      return post;
-    },
+    createPost: (authorId, input, now) => createPost(authorId, input, now),
+    appDetails: sqliteAppDetails(db, createPost),
 
     async setVote(postId, userId, voted, now) {
       const visible = await db.prepare("SELECT 1 AS ok FROM posts WHERE id = ? AND hidden = 0").bind(postId).first();
@@ -445,9 +395,6 @@ export function sqlDatabase(db: SqlDatabase): Database {
     },
   };
 }
-
-/** An image the author may attach: their own, unattached, not expired (before ?) and not being deleted. */
-const ATTACHABLE = "uploader_id = ? AND post_id IS NULL AND claimed_at IS NULL AND created_at > ?";
 
 /** Images whose files are due for deletion, as a condition with its parameters. Shared with ../postgres. */
 export function claimable(now: number) {

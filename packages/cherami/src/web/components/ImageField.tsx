@@ -85,36 +85,38 @@ export function useImageUploads() {
       if (!entry) return;
       const { file } = entry;
       update(key, { state: "uploading", progress: 0, id: null });
-      let blob = entry.blob;
-      if (!blob) {
-        try {
-          blob = await prepareImage(file);
-        } catch {
-          // The browser couldn't read it as an image (unless it was removed meanwhile).
-          if (!files.current.has(key)) return;
-          drop(key);
-          refuse(null, file.name, "type");
-          return;
-        }
-        // Removed while it was being resized: it never uploads.
-        if (!files.current.has(key)) return;
-        if (!blob) {
-          drop(key);
-          refuse(null, file.name, "size");
-          return;
-        }
-        entry.blob = blob;
-      }
       const abort = new AbortController();
       entry.abort = abort;
       try {
-        const progress = (fraction: number) => update(key, { progress: Math.round(fraction * 100) });
+        let blob = entry.blob;
+        if (!blob) {
+          try {
+            blob = await prepareImage(file, abort.signal);
+          } catch {
+            // The browser couldn't read it as an image (unless it was removed meanwhile).
+            if (abort.signal.aborted) return;
+            drop(key);
+            refuse(null, file.name, "type");
+            return;
+          }
+          // Removed or closed while it was being resized: it never uploads.
+          if (abort.signal.aborted) return;
+          if (!blob) {
+            drop(key);
+            refuse(null, file.name, "size");
+            return;
+          }
+          entry.blob = blob;
+        }
+        const progress = (fraction: number) => {
+          if (!abort.signal.aborted) update(key, { progress: Math.round(fraction * 100) });
+        };
         const image = await uploadImage(blob, progress, abort.signal);
-        if (!files.current.has(key)) return;
+        if (abort.signal.aborted) return;
         finished.current += 1;
         update(key, { state: "done", progress: 100, id: image.id });
       } catch (error) {
-        if (!files.current.has(key) || abort.signal.aborted) return;
+        if (abort.signal.aborted) return;
         if (error instanceof ApiError && (error.status === 413 || error.status === 415)) {
           drop(key);
           refuse(null, file.name, error.status === 413 ? "size" : "type");
@@ -177,13 +179,21 @@ export function useImageUploads() {
     [commit],
   );
 
-  const reset = useCallback(() => {
+  // Safe during unmount: invalidate preparation, abort uploads, and free URLs without setting state.
+  const dispose = useCallback(() => {
     for (const entry of files.current.values()) entry.abort?.abort();
     files.current.clear();
     for (const pick of current.current) URL.revokeObjectURL(pick.url);
-    commit(() => []);
+    current.current = [];
+    finished.current = 0;
+    for (const done of waiting.current.splice(0)) done();
+  }, []);
+
+  const reset = useCallback(() => {
+    dispose();
+    setPicks([]);
     setErrors([]);
-  }, [commit]);
+  }, [dispose]);
 
   /** Waits for the uploads under way, then answers the images' IDs in order, or null when one failed. */
   const settled = useCallback(async () => {
@@ -213,6 +223,7 @@ export function useImageUploads() {
     retry,
     expire,
     reset,
+    dispose,
     settled,
   };
 }
@@ -227,7 +238,15 @@ const hasFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types.include
  * The New post sheet's Images field: "Add images", a strip of square previews with remove (×)
  * and Retry, upload progress, and every refusal in an alert list. Files dropped on it are added.
  */
-export function ImageField({ uploads, onChange }: { uploads: ImageUploads; onChange: () => void }) {
+export function ImageField({
+  uploads,
+  onChange,
+  compact = false,
+}: {
+  uploads: ImageUploads;
+  onChange: () => void;
+  compact?: boolean;
+}) {
   const { labels } = useConfig();
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLFieldSetElement>(null);
@@ -334,7 +353,7 @@ export function ImageField({ uploads, onChange }: { uploads: ImageUploads; onCha
             data-ca="image-add"
             onClick={() => input.current?.click()}
           >
-            <Plus />
+            {compact ? null : <Plus />}
             {labels.addImages}
           </button>
         )}
@@ -354,45 +373,65 @@ export function ImageField({ uploads, onChange }: { uploads: ImageUploads; onCha
         />
       </div>
       <ul data-ca="image-picks" aria-label={labels.imagesLabel}>
-        {picks.map((pick) => (
-          <li key={pick.key} data-key={pick.key}>
-            <div data-ca="image-pick" data-state={pick.state}>
-              <img src={pick.url} alt="" />
-              {pick.state === "uploading" ? (
-                <progress
-                  className="ca-pick-progress"
-                  value={pick.progress}
-                  max={100}
-                  aria-label={fill(labels.imageUploading, { percent: pick.progress })}
-                />
-              ) : null}
-              {pick.state === "failed" ? (
-                <button
-                  type="button"
-                  className="ca-pick-retry"
-                  aria-label={fill(labels.retryUploadFor, { name: pick.name })}
-                  onClick={() => {
-                    // Retry goes away as the upload restarts; focus moves to this image's ×.
-                    focusNext.current = `[data-key="${pick.key}"] .ca-pick-remove`;
-                    uploads.retry(pick.key);
-                    onChange();
-                  }}
-                >
-                  <Retry />
-                  {labels.retryUpload}
-                </button>
-              ) : null}
+        {picks.map((pick) => {
+          const retry =
+            pick.state === "failed" ? (
               <button
                 type="button"
-                className="ca-pick-remove"
-                aria-label={fill(labels.removeImage, { name: pick.name })}
-                onClick={() => remove(pick.key)}
+                className="ca-pick-retry"
+                aria-label={fill(labels.retryUploadFor, { name: pick.name })}
+                onClick={() => {
+                  // Retry goes away as the upload restarts; focus moves to this image's ×.
+                  focusNext.current = `[data-key="${pick.key}"] .ca-pick-remove`;
+                  uploads.retry(pick.key);
+                  onChange();
+                }}
               >
-                <Close />
+                <Retry />
+                {labels.retryUpload}
               </button>
-            </div>
-          </li>
-        ))}
+            ) : null;
+          const removeButton = (
+            <button
+              type="button"
+              className="ca-pick-remove"
+              aria-label={fill(labels.removeImage, { name: pick.name })}
+              onClick={() => remove(pick.key)}
+            >
+              <Close />
+            </button>
+          );
+          return (
+            <li key={pick.key} data-key={pick.key} data-compact={compact || undefined}>
+              <div data-ca="image-pick" data-state={pick.state}>
+                <img src={pick.url} alt="" />
+                {pick.state === "uploading" ? (
+                  <progress
+                    className="ca-pick-progress"
+                    value={pick.progress}
+                    max={100}
+                    aria-label={fill(labels.imageUploading, { percent: pick.progress })}
+                  />
+                ) : null}
+                {compact ? null : (
+                  <>
+                    {retry}
+                    {removeButton}
+                  </>
+                )}
+              </div>
+              {compact ? (
+                <>
+                  <span className="ca-draft-image-name">
+                    {pick.name}
+                    {retry}
+                  </span>
+                  {removeButton}
+                </>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
       <p className="ca-image-hint" id="ca-post-images-hint">
         {hint}

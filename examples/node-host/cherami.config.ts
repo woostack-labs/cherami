@@ -16,6 +16,7 @@ export default defineConfig({
   backLink: { label: "Back to Lantern", href: "http://localhost:8791/" },
   theme: "../demo-host/theme.css",
   customCss: "../demo-host/custom.css",
+  appDetails: process.env.APP_DETAILS_DEMO === "on",
   host: {
     signInUrl: `${process.env.LANTERN_URL ?? "http://localhost:8791"}/sign-in?return_to={returnTo}`,
     adminUserIds: ["lantern-admin"],

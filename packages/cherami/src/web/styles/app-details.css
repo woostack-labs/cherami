@@ -1,0 +1,262 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* See LICENSE for the additional term under section 7(b). */
+@layer cherami.components {
+  /* Only the app details flow uses the compact shell. The existing sheet is unchanged. */
+  [data-ca="sheet"][data-app-details] {
+    width: min(var(--ca-dialog-width), calc(100% - var(--ca-space-8)));
+    max-height: calc(100% - var(--ca-space-8));
+    margin: auto;
+    padding: 0;
+    border-width: var(--ca-border-width);
+    border-radius: var(--ca-radius-lg);
+    overflow: clip;
+  }
+  @supports (height: 100dvh) {
+    [data-ca="sheet"][data-app-details] {
+      max-height: calc(var(--ca-app-details-viewport-height) - var(--ca-space-8));
+    }
+  }
+  [data-app-details] .ca-sheet-head {
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--ca-space-2);
+    padding: var(--ca-space-1) var(--ca-space-4);
+    border-block-end: var(--ca-border-width) solid var(--ca-control-border);
+  }
+  [data-app-details] .ca-sheet-head h2 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  [data-app-details] .ca-sheet-head .ca-icon-button {
+    margin-inline-end: calc(var(--ca-space-2) * -1);
+  }
+  [data-app-details] .ca-sheet-body,
+  [data-app-details] [data-ca="post-form"] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    gap: 0;
+    padding: 0;
+  }
+  [data-app-details] [data-ca="post-form"][hidden] {
+    display: none;
+  }
+  .ca-draft-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: var(--ca-space-2);
+  }
+  .ca-draft-content {
+    display: grid;
+    min-width: 0;
+    align-content: start;
+    gap: var(--ca-space-3);
+    padding: var(--ca-space-3) var(--ca-space-4);
+  }
+  .ca-draft-content .ca-field {
+    min-width: 0;
+  }
+  .ca-draft-content .ca-field textarea {
+    min-height: calc(var(--ca-size-control) * 2);
+    max-height: none;
+    resize: none;
+    overflow-wrap: anywhere;
+  }
+  @supports (field-sizing: content) {
+    .ca-draft-content .ca-field textarea {
+      overflow: hidden;
+    }
+  }
+  [data-app-details] .ca-form-actions,
+  .ca-draft-review-actions {
+    flex: none;
+    gap: var(--ca-space-1) var(--ca-space-2);
+    padding: var(--ca-space-2) var(--ca-space-4);
+    border-block-start: var(--ca-border-width) solid var(--ca-control-border);
+  }
+  [data-app-details] .ca-posting-as {
+    flex-basis: auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ca-draft-action-buttons,
+  .ca-draft-review-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .ca-draft-action-buttons {
+    max-width: 100%;
+    gap: var(--ca-space-1);
+  }
+  [data-app-details] .ca-button {
+    min-height: var(--ca-size-target);
+    padding-inline: var(--ca-space-3);
+  }
+  .ca-draft-consent {
+    min-width: 0;
+    padding-block-start: var(--ca-space-2);
+    border-block-start: var(--ca-border-width) solid var(--ca-control-border);
+  }
+  .ca-draft-consent label {
+    display: flex;
+    align-items: center;
+    gap: var(--ca-space-2);
+    width: fit-content;
+    min-height: var(--ca-size-target);
+    color: var(--ca-color-text);
+    font-size: var(--ca-font-size-sm);
+    font-weight: var(--ca-font-weight-medium);
+    cursor: pointer;
+  }
+  .ca-draft-consent input {
+    width: var(--ca-draft-checkbox-size);
+    height: var(--ca-draft-checkbox-size);
+    flex: none;
+    margin: 0;
+    accent-color: var(--ca-color-accent);
+  }
+  .ca-draft-consent-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--ca-space-2);
+    padding-inline-start: calc(var(--ca-draft-checkbox-size) + var(--ca-space-2));
+  }
+  .ca-draft-consent-info p {
+    flex: 1 1 calc(var(--ca-space-8) * 4);
+  }
+  .ca-draft-consent-info .ca-button {
+    padding-inline: var(--ca-space-1);
+    font-weight: var(--ca-font-weight-regular);
+    text-decoration: underline;
+    text-underline-offset: var(--ca-link-underline-offset);
+  }
+  .ca-draft-consent-info,
+  .ca-draft-helper,
+  .ca-draft-review > p,
+  .ca-draft-review > output {
+    color: var(--ca-color-text-muted);
+    font-size: var(--ca-font-size-sm);
+  }
+  .ca-draft-review {
+    padding: var(--ca-space-3) var(--ca-space-4);
+  }
+  .ca-draft-review > p:not(:last-child) {
+    margin-block-end: var(--ca-space-2);
+  }
+  .ca-app-detail-list {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--ca-font-size-sm);
+  }
+  .ca-app-detail-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ca-space-1) var(--ca-space-3);
+    padding-block: var(--ca-space-1);
+    border-block-end: var(--ca-border-width) solid var(--ca-control-border);
+  }
+  .ca-app-detail-row .ca-button {
+    min-width: var(--ca-size-target);
+  }
+  .ca-app-detail-pair {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .ca-app-detail-pair dt {
+    font-weight: var(--ca-font-weight-strong);
+  }
+  .ca-app-detail-pair dd {
+    margin: var(--ca-border-width) 0 0;
+    font-size: var(--ca-font-size-md);
+  }
+
+  .ca-draft-content .ca-image-hint {
+    font-size: var(--ca-font-size-sm);
+  }
+  .ca-draft-content [data-ca="image-field"] {
+    gap: 0;
+  }
+  .ca-draft-content [data-ca="image-add"] {
+    min-height: var(--ca-size-control);
+    margin-inline-end: 0;
+  }
+  .ca-draft-content [data-ca="image-picks"] {
+    display: grid;
+    gap: var(--ca-space-1);
+  }
+  .ca-draft-content [data-ca="image-picks"]:not(:empty) {
+    margin-block: var(--ca-space-1) var(--ca-space-2);
+  }
+  .ca-draft-content li[data-compact] {
+    display: grid;
+    grid-template-columns: var(--ca-space-12) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ca-space-2);
+    font-size: var(--ca-font-size-sm);
+    overflow-wrap: anywhere;
+  }
+  .ca-draft-content [data-ca="image-pick"] {
+    width: var(--ca-space-12);
+    height: var(--ca-space-12);
+    border-radius: var(--ca-radius-sm);
+  }
+  .ca-draft-content .ca-pick-remove,
+  .ca-draft-content .ca-pick-retry {
+    position: static;
+  }
+  .ca-draft-content .ca-pick-remove {
+    min-width: var(--ca-size-target);
+    min-height: var(--ca-size-target);
+    color: var(--ca-color-text);
+    border-color: transparent;
+    border-radius: var(--ca-radius-sm);
+    background: transparent;
+  }
+  .ca-draft-content .ca-pick-remove::before {
+    /* The compact button itself is already a full-size target. */
+    content: none;
+  }
+  .ca-draft-content .ca-pick-remove:hover {
+    background: var(--ca-color-surface-hover);
+  }
+  .ca-draft-image-name .ca-pick-retry {
+    display: flex;
+    margin-block-start: var(--ca-space-1);
+  }
+
+  @media (max-width: 39.99em) {
+    [data-ca="sheet"][data-app-details] {
+      width: 100%;
+      max-height: calc(100% - var(--ca-space-3));
+      margin: auto 0 0;
+      border-width: var(--ca-border-width) 0 0;
+      border-end-start-radius: 0;
+      border-end-end-radius: 0;
+      padding-block-end: env(safe-area-inset-bottom);
+    }
+    @supports (height: 100dvh) {
+      [data-ca="sheet"][data-app-details] {
+        max-height: calc(var(--ca-app-details-viewport-height) - var(--ca-space-3));
+      }
+    }
+  }
+  @media (max-width: 21em) {
+    .ca-app-detail-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ca-app-detail-row .ca-button {
+      justify-self: start;
+    }
+  }
+}

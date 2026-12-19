@@ -259,6 +259,10 @@
     --ca-avatar-text: var(--ca-color-text);
     /* Width of a sheet on wide screens; phones use the full width. */
     --ca-dialog-width: 560px;
+    /* Visible viewport used to bound the app details sheets. */
+    --ca-app-details-viewport-height: 100dvh;
+    /* Visible checkbox size; the label retains a larger click target. */
+    --ca-draft-checkbox-size: calc(var(--ca-size-icon) + var(--ca-space-1) / 2);
 
     /* Moderation: seen only by admins */
 

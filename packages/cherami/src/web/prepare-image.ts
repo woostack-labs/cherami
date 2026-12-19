@@ -29,12 +29,15 @@ export function refusal(file: File): Refusal | null {
  * rejects when the browser can't read the image. Where the browser can't draw it (no
  * createImageBitmap), the file goes as it is; the server checks and strips it either way.
  */
-export async function prepareImage(file: File): Promise<Blob | null> {
+export async function prepareImage(file: File, signal: AbortSignal): Promise<Blob | null> {
+  if (signal.aborted) return null;
   if (file.type === "image/gif" || typeof createImageBitmap !== "function") {
     return file.size <= MAX_IMAGE_BYTES ? file : null;
   }
   const bitmap = await createImageBitmap(file);
   try {
+    // Browser decode/encode calls cannot be aborted in flight. Don't do any more work on return.
+    if (signal.aborted) return null;
     const scale = Math.min(1, LONG_EDGE / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -54,11 +57,12 @@ export async function prepareImage(file: File): Promise<Blob | null> {
       new Promise<Blob | null>((done) => canvas.toBlob(done, type, type === "image/png" ? undefined : 0.86));
     draw(false);
     const same = await encode(file.type);
+    if (signal.aborted) return null;
     // Some browsers can't write WebP and fall back to PNG; any accepted type will do.
     if (same && same.size <= MAX_IMAGE_BYTES && TYPES.includes(same.type)) return same;
     draw(true);
     const jpeg = await encode("image/jpeg");
-    return jpeg && jpeg.size <= MAX_IMAGE_BYTES ? jpeg : null;
+    return !signal.aborted && jpeg && jpeg.size <= MAX_IMAGE_BYTES ? jpeg : null;
   } finally {
     bitmap.close();
   }

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
+import type { DraftRegistration } from "./app-details";
+
 /**
  * The auth adapter: turns the host app's sign-in handoff into a verified user, and says whether a
  * user is an admin. The built-in adapter verifies a signed JWT against the host's JWKS
@@ -20,6 +22,8 @@ export interface AuthAdapter {
    * refuses launch links with "please sign in again".
    */
   verifyLaunch?(credential: string, now: number): Promise<Launch>;
+  /** Optional, strictly time-limited registration, separate from both sign-in credentials. */
+  verifyDraftRegistration?(credential: string, now: number): Promise<DraftRegistration>;
   isAdmin(user: VerifiedUser): boolean;
 }
 
@@ -43,7 +47,10 @@ export interface Handoff {
 }
 
 /** A verified launch credential: a handoff with no tab state to match. */
-export type Launch = Omit<Handoff, "state">;
+export type Launch = Omit<Handoff, "state"> & {
+  /** Signed draft intent with the launch expiry before any clock tolerance. */
+  draftExpiresAt?: number;
+};
 
 export class InvalidHandoff extends Error {}
 export class SignInUnavailable extends Error {}

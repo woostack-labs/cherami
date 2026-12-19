@@ -106,6 +106,7 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
     // Only when set, so a board without webhooks has the same config as before.
     ...(config.webhooks !== undefined ? { webhooks: resolveWebhooks(config.webhooks, location) } : {}),
     images: config.images ?? false,
+    ...(config.appDetails === true ? { appDetails: true as const } : {}),
     // Only when on, so a board without comments has the same config as before.
     ...(config.comments !== undefined && config.comments !== false ? { comments: checkComments(config.comments) } : {}),
     name: config.name,

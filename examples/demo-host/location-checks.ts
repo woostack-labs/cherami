@@ -296,6 +296,13 @@ export async function checkAutoSignIn(
 
 /** What `checkLaunch` needs from the smoke test's own `cherami/host`. */
 export interface HostHelpers {
+  createFeedbackDraftLaunch(options: {
+    boardUrl: string;
+    user: { id: string; name: string };
+    secret: string;
+    fields: { label: string; value: string }[];
+    register: (request: Request) => Promise<Response>;
+  }): Promise<string>;
   createLaunchUrl(options: {
     boardUrl: string;
     user: { id: string; name: string };
@@ -391,6 +398,77 @@ export async function checkLaunch(
   const elsewhere = basePath ? `${origin}${basePath}x` : LOCATIONS.find((location) => location !== boardUrl)!;
   const misdirected = await api("/api/session/launch", { token: tokenOf(await launchUrl("/", elsewhere)) });
   check(misdirected.status === 401, `a launch token for ${elsewhere} is refused`);
+
+  // These are local smoke boards, behind the same TLS boundary as the browser proxies above.
+  const draftUser = { id: "lantern-draft-smoke", name: "Lantern reporter" };
+  const help = [{ label: "App build", value: "demo-42" }];
+  const error = [{ label: "Error code", value: "DEMO-E17" }];
+  const draftUrl = (fields: typeof help) =>
+    host.createFeedbackDraftLaunch({
+      boardUrl,
+      secret,
+      user: draftUser,
+      fields,
+      register: async (request) =>
+        fetch(`${upstream}${new URL(request.url).pathname}`, {
+          method: "POST",
+          headers: request.headers,
+          body: await request.text(),
+          redirect: "manual",
+        }),
+    });
+  const helpLink = await draftUrl(help);
+  const helpOpened = await crawlAt(upstream, helpLink, { lanternOrigin, lantern, signedInAs: null });
+  check(helpOpened.dom.includes('class="ca-draft-consent"'), "Help opens a draft with the app details choice");
+  check(!helpOpened.dom.includes(help[0]!.value), "Help's app build is not shown unless someone asks to see it");
+  const errorLink = await draftUrl(error);
+  const picked = await api("/api/session/launch", { token: tokenOf(errorLink) });
+  const pickup = (await picked.json()) as { draft?: { fields: typeof error; binding: string } };
+  check(
+    picked.ok &&
+      picked.headers.get("cache-control") === "private, no-store" &&
+      JSON.stringify(pickup.draft?.fields) === JSON.stringify(error),
+    "the error draft delivers only the approved error code in the private launch response",
+  );
+  const reporterCookie = picked.headers.get("set-cookie")?.split(";")[0] ?? "";
+  const saved = await fetch(`${upstream}${basePath}/api/feedback-drafts/post`, {
+    method: "POST",
+    headers: { origin, "content-type": "application/json", cookie: reporterCookie },
+    body: JSON.stringify({
+      binding: pickup.draft?.binding,
+      includeAppDetails: true,
+      fields: error,
+      post: { title: "Sample error feedback", details: "Public comment." },
+    }),
+  });
+  const publicPost = await saved.text();
+  check(
+    saved.status === 201 && !publicPost.includes(error[0]!.value),
+    "the contextual post is saved without app details in the ordinary response",
+  );
+  const id = (JSON.parse(publicPost) as { post: { id: number } }).post.id;
+  const readUrl = `${upstream}${basePath}/api/admin/posts/${id}/app-details`;
+  const denied = await fetch(readUrl, { headers: { cookie: reporterCookie } });
+  check(
+    denied.status === 403 && denied.headers.get("cache-control") === "private, no-store",
+    "the author cannot read the private attachment",
+  );
+  const adminUrl = await host.createLaunchUrl({ boardUrl, secret, user: { id: "lantern-admin", name: "Ada Admin" } });
+  const adminResponse = await api("/api/session/launch", { token: tokenOf(adminUrl) });
+  const cookie = adminResponse.headers.get("set-cookie")?.split(";")[0] ?? "";
+  const retained = await fetch(readUrl, { headers: { cookie } });
+  check(
+    retained.ok &&
+      retained.headers.get("cache-control") === "private, no-store" &&
+      JSON.stringify(await retained.json()) === JSON.stringify({ fields: error }),
+    "only the current board admin can read the retained error code",
+  );
+
+  const plain = await api("/api/session/launch", { token: tokenOf(await draftUrl([])) });
+  check(
+    plain.ok && JSON.stringify(((await plain.json()) as typeof pickup).draft?.fields) === "[]",
+    "the same host helper opens a draft with no app details",
+  );
 }
 
 /** Runs a command to its end, resolving to what it printed. */

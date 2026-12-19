@@ -4,9 +4,11 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { d1Database, sqlDatabase, type SqlDatabase } from "../../src/worker/d1";
 import { IMAGE_UPLOAD_TTL, InvalidImages } from "../../src/worker/database";
+import { appDetailsContract } from "./app-details-contract";
 import { databaseContract } from "./database-contract";
 
 const TABLES = [
+  "feedback_draft_stage",
   "comments",
   "post_images",
   "moderation_events",
@@ -18,15 +20,24 @@ const TABLES = [
   "users",
 ];
 
-databaseContract("D1", async () => {
+async function fresh() {
+  await env.DB.prepare("DROP TRIGGER IF EXISTS refuse_app_details").run();
   await env.DB.batch(TABLES.map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
   return {
     db: d1Database(env.DB),
     deletePost: async (id: number) => {
       await env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(id).run();
     },
+    refuseAttachment: async () => {
+      await env.DB.prepare(
+        "CREATE TRIGGER refuse_app_details BEFORE INSERT ON post_app_details BEGIN SELECT RAISE(ABORT, 'test refusal'); END",
+      ).run();
+    },
+    count: async (table: string) => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<number>("n"))!,
   };
-});
+}
+databaseContract("D1", fresh);
+appDetailsContract("D1", fresh);
 
 // The SQLite adapter checks images, then writes the post in one batch. A prune claiming an image
 // between the two makes the batch's guard roll it back; the post is still refused with

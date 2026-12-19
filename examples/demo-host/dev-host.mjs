@@ -16,12 +16,19 @@
 // The short Lantern session means each sign-in from the board asks who to be again.
 // Root `pnpm dev` runs it with the board; alone, `pnpm --filter cherami-demo-host dev`.
 import { createServer } from "node:http";
-import { createLaunchUrl, signInHandler } from "cherami/host";
+import { createFeedbackDraftLaunch, createLaunchUrl, signInHandler } from "cherami/host";
 import { devSecret } from "./dev-secret.mjs";
 
 const PORT = Number(process.env.LANTERN_PORT) || 5174; // LANTERN_PORT moves it, with LANTERN_URL on the board
 const APP = `http://localhost:${PORT}`;
-const BOARD = process.env.CHERAMI_ORIGIN ?? "http://localhost:5173"; // the board's `origin`
+const BOARD = process.env.CHERAMI_ORIGIN ?? "http://localhost:5173"; // the board's `url`
+const APP_DETAILS_DEMO = process.env.APP_DETAILS_DEMO === "on" && BOARD.startsWith("https://");
+const DRAFTS = new Map([
+  ["help", [{ label: "App build", value: "demo-42" }]],
+  ["error", [{ label: "Error code", value: "DEMO-E17" }]],
+  ["plain", []],
+]);
+const PRIVATE = { "cache-control": "private, no-store", "referrer-policy": "no-referrer" };
 
 const USERS = [
   { id: "lantern-maya", name: "Maya R." },
@@ -39,7 +46,7 @@ const onLantern = (value) => (value && URL.canParse(value) && new URL(value).ori
 
 const SECRET = process.env.CHERAMI_SECRET ?? devSecret();
 const feedbackSignIn = signInHandler({
-  boardOrigin: BOARD,
+  boardUrl: BOARD,
   secret: SECRET,
   getUser: signedInAs,
   signIn: (_request, returnHere) => Response.redirect(`${APP}/login?next=${encodeURIComponent(returnHere)}`, 303),
@@ -65,7 +72,16 @@ const homePage = () => `<!doctype html><meta charset="utf-8"><meta name="viewpor
 <body style="font: 16px system-ui; max-width: 28rem; margin: 3rem auto; padding: 0 1rem">
 <h1>Lantern (dev stand-in)</h1>
 <p>Open the feedback board signed in, as Lantern's app would with a launch link:</p>
-<ul><li><a href="/open-feedback">Feedback</a></li><li><a href="/open-feedback?path=/posts/1">The first post</a></li></ul>`;
+<ul><li><a href="/open-feedback">Feedback</a></li><li><a href="/open-feedback?path=/posts/1">The first post</a></li></ul>
+${
+  APP_DETAILS_DEMO
+    ? `<form method="post">
+  <button formaction="/open-draft/help">Feedback from Help</button>
+  <button formaction="/open-draft/error">Feedback from an error screen</button>
+  <button formaction="/open-draft/plain">Feedback without app details</button>
+</form><p><a href="/login?next=${encodeURIComponent(APP + "/")}">Sign in to try a draft</a></p>`
+    : ""
+}`;
 
 async function lantern(request) {
   const url = new URL(request.url);
@@ -78,7 +94,7 @@ async function lantern(request) {
     if (!user) return Response.redirect(`${APP}/login?next=${encodeURIComponent(url.href)}`, 303);
     // In a real app, the server answers the app with this URL and the app opens it straight away.
     const launch = await createLaunchUrl({
-      boardOrigin: BOARD,
+      boardUrl: BOARD,
       secret: SECRET,
       user,
       path: url.searchParams.get("path") ?? "/",
@@ -87,6 +103,19 @@ async function lantern(request) {
       status: 303,
       headers: { location: launch, "referrer-policy": "no-referrer", "cache-control": "no-store" },
     });
+  }
+  if (APP_DETAILS_DEMO && url.pathname.startsWith("/open-draft/") && request.method === "POST") {
+    const user = signedInAs(request);
+    const fields = DRAFTS.get(url.pathname.slice("/open-draft/".length));
+    if (request.headers.get("origin") !== APP) return new Response("Forbidden", { status: 403, headers: PRIVATE });
+    if (!user) return new Response("Sign in to Lantern first", { status: 401, headers: PRIVATE });
+    if (!fields) return new Response("Not found", { status: 404, headers: PRIVATE });
+    try {
+      const location = await createFeedbackDraftLaunch({ boardUrl: BOARD, secret: SECRET, user, fields });
+      return new Response(null, { status: 303, headers: { ...PRIVATE, location } });
+    } catch {
+      return new Response("Couldn’t open the feedback draft", { status: 503, headers: PRIVATE });
+    }
   }
   if (url.pathname === "/login" && request.method === "GET") {
     const next = onLantern(url.searchParams.get("next"));

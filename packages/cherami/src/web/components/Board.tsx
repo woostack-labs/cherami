@@ -16,6 +16,7 @@ import { Link } from "./Link";
 import { HiddenBadge, PostMenu, useModerate } from "./Moderation";
 import { StatusBadge } from "./parts";
 import { PostSheet } from "./PostSheet";
+import { useBoardComposer } from "./board-composer";
 import { SearchField } from "./Search";
 import { VoteButton } from "./Vote";
 
@@ -89,7 +90,7 @@ export function Board({ sort, status: requested, q, navigate, announce }: BoardP
   const [attempt, setAttempt] = useState(0);
   // Signing in or out reloads the list, with the viewer's votes.
   const request = `${sort} ${status} ${attempt} ${auth.generation} ${q}`;
-  const [composing, setComposing] = useState(false);
+  const composer = useBoardComposer();
   const [fresh, setFresh] = useState<number | null>(null);
   const [result, setResult] = useState<{ request: string; state: State }>({ request: "", state: { kind: "loading" } });
   const [loadingMore, setLoadingMore] = useState(false);
@@ -173,21 +174,11 @@ export function Board({ sort, status: requested, q, navigate, announce }: BoardP
     }
   };
 
-  const newPostButton = useRef<HTMLButtonElement>(null);
-  // The New post button that opened the sheet (the header's, or the no-results state's).
-  const composerOpener = useRef<HTMLButtonElement | null>(null);
-  const justPosted = useRef(false);
-  const openComposer = (event: { currentTarget: HTMLButtonElement }) => {
-    composerOpener.current = event.currentTarget;
-    justPosted.current = false;
-    if (auth.viewer) setComposing(true);
-    else auth.promptSignIn("post");
-  };
+  const { openComposer, newPostButton } = composer;
 
   // A new post shows at the top of the list (until the next load), with a brief wash.
   const posted = (post: PostDetail) => {
-    justPosted.current = true;
-    setComposing(false);
+    composer.posted();
     setFresh(post.id);
     const row = toSummary(post);
     setResult((current) => {
@@ -341,17 +332,13 @@ export function Board({ sort, status: requested, q, navigate, announce }: BoardP
       </div>
       <p data-ca="board-intro">{labels.boardIntro}</p>
       <PostSheet
-        open={composing}
-        onClose={() => setComposing(false)}
+        key={composer.draft?.id ?? "ordinary"}
+        open={composer.open}
+        draft={composer.draft}
+        draftVerification={composer.draftVerification}
+        onClose={composer.close}
         onPosted={posted}
-        // After a post, focus moves to it in the list instead of back to New post.
-        returnFocus={() =>
-          justPosted.current
-            ? false
-            : composerOpener.current?.isConnected
-              ? composerOpener.current
-              : newPostButton.current
-        }
+        returnFocus={composer.returnFocus}
       />
       {editSheet}
     </div>

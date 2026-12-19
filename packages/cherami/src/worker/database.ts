@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import type { Sort, Status } from "../config/types";
+import type { AppDetailsRecords } from "./app-details";
 import type { ImageType } from "./images";
 import type { ModerationChange, ModerationEvent, PostDetail, PostInput, PostPage } from "./posts";
 
@@ -83,6 +84,9 @@ export interface Database {
    * `commentsLocked`, and `moderatePost` takes `commentsLocked`.
    */
   comments?: CommentRecords;
+
+  /** Private app draft storage; only used when the board enables `appDetails`. */
+  appDetails?: AppDetailsRecords;
 }
 
 /**

@@ -25,7 +25,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
-import { createLaunchUrl, mintHandoffToken, signInHandler } from "cherami/host";
+import { createFeedbackDraftLaunch, createLaunchUrl, mintHandoffToken, signInHandler } from "cherami/host";
 import { PNG } from "../../packages/cherami/test/fixtures/images.ts";
 import { S3_BUCKET, S3_KEYS, S3_REGION, startS3StandIn } from "../../packages/cherami/test/node/s3-stand-in.ts";
 import { checkCommand, checkUnmigrated } from "../demo-host/check-cases.ts";
@@ -37,12 +37,11 @@ import {
   parseUrl,
   strayUrls,
 } from "../demo-host/location-checks.ts";
-import config from "./cherami.config.ts";
 
-const PORT = 8790;
+const PORT = Number(process.env.CHERAMI_SMOKE_PORT ?? 8790);
 // Where the server listens. The proxy in front of a real board forwards to it, keeping the path.
 const SERVER = `http://localhost:${PORT}`;
-const LANTERN = "http://localhost:8791";
+const LANTERN = `http://localhost:${Number(process.env.CHERAMI_SMOKE_HOST_PORT ?? 8791)}`;
 // Lantern at an https address in the browser, for automatic sign-in (location-checks.ts serves it).
 const LANTERN_IN_BROWSER = "https://lantern.example.test";
 // The secret the board and Lantern share: new for each run, as `cherami init` makes one.
@@ -55,6 +54,7 @@ const env = {
   ...process.env,
   DATABASE_URL: postgres ? process.env.DATABASE_URL : `file:${join(tmp, "board.db")}`,
   PORT: String(PORT),
+  LANTERN_URL: LANTERN,
   CHERAMI_SECRET: SECRET,
   S3_ENDPOINT: s3.endpoint,
   S3_REGION,
@@ -143,7 +143,7 @@ async function runAt(boardUrl: string) {
   const start = (more: NodeJS.ProcessEnv = {}) =>
     spawn(process.execPath, ["--import", "./use-dist.mjs", "server.ts"], {
       cwd: here,
-      env: { ...env, BOARD_URL: boardUrl, ...more },
+      env: { ...env, BOARD_URL: boardUrl, APP_DETAILS_DEMO: "on", ...more },
       stdio: "inherit",
     });
   const stop = (server: ReturnType<typeof spawn>) =>
@@ -167,7 +167,7 @@ async function runAt(boardUrl: string) {
       upstream: SERVER,
       boardUrl,
       secret: SECRET,
-      host: { createLaunchUrl, mintHandoffToken },
+      host: { createFeedbackDraftLaunch, createLaunchUrl, mintHandoffToken },
       lanternOrigin: LANTERN_IN_BROWSER,
       lantern: feedbackSignIn,
       deepLink: `${basePath}/posts/${post.id}?ref=app`,
@@ -263,7 +263,7 @@ async function checkBoard(
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   const signInUrl = (state: string) =>
-    config.host!.signInUrl.replace("{returnTo}", encodeURIComponent(`${boardUrl}/?cherami_state=${state}`));
+    `${LANTERN}/sign-in?return_to=${encodeURIComponent(`${boardUrl}/?cherami_state=${state}`)}`;
   const signedOut = await fetch(signInUrl("s0"), { redirect: "manual" });
   check(
     signedOut.status === 303 && signedOut.headers.get("location")!.startsWith(`${LANTERN}/login?next=`),
@@ -273,7 +273,7 @@ async function checkBoard(
   // a path that only starts like it, and one that climbs out of it.
   const elsewhere = basePath ? [`${origin}${basePath}x/`, `${origin}${basePath}/../other`] : [`${LOCATIONS[1]}/`];
   for (const returnTo of elsewhere) {
-    const url = config.host!.signInUrl.replace("{returnTo}", encodeURIComponent(`${returnTo}?cherami_state=s0`));
+    const url = `${LANTERN}/sign-in?return_to=${encodeURIComponent(`${returnTo}?cherami_state=s0`)}`;
     const refused = await fetch(url, { redirect: "manual", headers: { cookie: "lantern_user=maya" } });
     check(refused.status === 400, `Lantern refuses to send a token to ${returnTo}`);
   }

@@ -208,6 +208,9 @@ pnpm exec cherami theme tokens.json --map theme.map.json --out theme.css
 | `--ca-content-width` | `720px` | Width of the content column                      |
 | `--ca-size-header`   | `56px`  | Header height                                    |
 
+For app feedback drafts, `--ca-app-details-viewport-height` bounds the sheet (default `100dvh`).
+`--ca-draft-checkbox-size` sets the visible checkbox, separate from its larger click target.
+
 ### Component recipes
 
 | Property                        | Default                        | Use                                                                                                           |

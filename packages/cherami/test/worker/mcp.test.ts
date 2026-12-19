@@ -186,6 +186,28 @@ afterEach(async () => {
 });
 
 describe("/mcp", () => {
+  it("never reads or searches the private app details sidecar", async () => {
+    const db = d1Database(env.DB);
+    const now = Date.now();
+    const author = await db.upsertUser({ hostUserId: "draft-reporter", displayName: "Reporter" }, now);
+    const created = await db.appDetails!.createPost(
+      author,
+      { title: "Public feedback", details: "Public text." },
+      now,
+      [{ label: "Private build", value: "PRIVATE-CANARY-14" }],
+    );
+    const client = await connect();
+    try {
+      const get = await call(client, "get_post", { id: created.id });
+      const json = JSON.stringify(get);
+      expect(json).toContain("Public text.");
+      expect(json).not.toMatch(/Private build|PRIVATE-CANARY-14|appDetails|hasAppDetails/);
+      expect((await listAll(client, { query: "PRIVATE-CANARY-14" })).posts).toEqual([]);
+    } finally {
+      await client.close();
+    }
+  });
+
   it("explains each sort in list_posts, Trending included", async () => {
     const { tools } = await (await connect()).listTools();
     const list = tools.find((tool) => tool.name === "list_posts");

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import type { Sort, Status } from "../config/types";
+import { parseAppDetails, type AppDetail } from "../host/app-details";
 import type { ModerationChange, PostComment, PostDetail, PostPage, TimelinePage } from "../worker/posts";
 import { onBoard } from "./base";
 
@@ -59,10 +60,20 @@ export class ApiError extends Error {
   }
 }
 
-async function send<T>(method: string, url: string, body?: unknown): Promise<T> {
+const confidentialRequest = { cache: "no-store", redirect: "error", referrerPolicy: "no-referrer" } as const;
+
+async function send<T>(
+  method: string,
+  url: string,
+  body?: unknown,
+  confidential = false,
+  signal?: AbortSignal,
+): Promise<T> {
   const response = await fetch(onBoard(url), {
     method,
     credentials: "same-origin",
+    ...(confidential ? confidentialRequest : {}),
+    signal: signal ?? null,
     headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -74,9 +85,53 @@ async function send<T>(method: string, url: string, body?: unknown): Promise<T> 
 export const fetchViewer = async () => (await getJson<{ viewer: Viewer | null }>("/api/session")).viewer ?? null;
 export const exchangeToken = async (token: string, state: string) =>
   (await send<{ viewer: Viewer }>("POST", "/api/session", { token, state })).viewer;
+/** Kept in this tab's active composer only. The binding is not a credential. */
+export interface DraftPickup {
+  fields: AppDetail[];
+  binding: string;
+  unavailable?: true;
+}
+
 /** Exchanges a launch token (`#launch=`, from an app's launch link) for a session. */
-export const exchangeLaunch = async (token: string) =>
-  (await send<{ viewer: Viewer }>("POST", "/api/session/launch", { token })).viewer;
+export async function exchangeLaunch(token: string) {
+  const result = await send<{ viewer: Viewer; draft?: DraftPickup }>("POST", "/api/session/launch", { token }, true);
+  if (!result.viewer) throw new Error("launch did not return a viewer");
+  return result;
+}
+
+export async function checkDraftSession(binding: string, signal?: AbortSignal) {
+  const result = await send<{ match?: unknown } | null>(
+    "POST",
+    "/api/feedback-drafts/check",
+    { binding },
+    true,
+    signal,
+  );
+  if (typeof result?.match !== "boolean") throw new Error("session check did not return a result");
+  return result.match;
+}
+
+export async function fetchPrivateAppDetails(id: number, signal: AbortSignal): Promise<AppDetail[]> {
+  const result = await send<{ fields: unknown }>("GET", `/api/admin/posts/${id}/app-details`, undefined, true, signal);
+  const fields = parseAppDetails(result.fields);
+  if (!fields) throw new Error("private details unavailable");
+  return fields;
+}
+
+export async function createDraftPost(
+  post: { title: string; details: string; images?: string[] },
+  binding: string,
+  fields: AppDetail[] | null,
+) {
+  const result = await send<{ post: PostDetail }>(
+    "POST",
+    "/api/feedback-drafts/post",
+    { post, binding, includeAppDetails: Boolean(fields?.length), ...(fields?.length ? { fields } : {}) },
+    true,
+  );
+  if (!Number.isSafeInteger(result.post?.id)) throw new Error("post not confirmed");
+  return result.post;
+}
 export const signOut = () => send<{ viewer: null }>("DELETE", "/api/session");
 export const createPost = async (input: { title: string; details: string; images?: string[] }) =>
   (await send<{ post: PostDetail }>("POST", "/api/posts", input)).post;
