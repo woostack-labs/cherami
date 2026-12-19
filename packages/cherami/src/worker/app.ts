@@ -1,49 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { SORTS, STATUSES, type BoardConfig, type Sort, type Status } from "../config/types";
-import { InvalidHandoff, SignInUnavailable, type Launch } from "./auth";
-import { loadBoard, STORAGE_FIX, workerInputs, type Adapters, type Board, type Env, type InputsFor } from "./board";
-import { InvalidCursor, InvalidImages, type CommentRecord, type TimelineEventRecord } from "./database";
+import { denied, limited, noStore, readAtMost, readJson, type AppEnv, type Platform } from "./app-request";
+import { loadBoard, STORAGE_FIX, workerInputs, type Adapters, type Board, type Env } from "./board";
+import { InvalidCursor, type CommentRecord, type TimelineEventRecord } from "./database";
+import { feedbackDraftRoutes, privatePath, PRIVATE_NO_STORE, pruneAppDetails } from "./feedback-drafts";
 import { renderShell } from "./html";
 import { checkImage, IMAGE_MAX_BYTES, isImageId, newImageId } from "./images";
 import { handleMcp } from "./mcp";
-import { can, getViewer, publicViewer, type Action, type Viewer } from "./identity";
+import { can, getViewer, type Viewer } from "./identity";
+import { postCreateRoutes } from "./post-create";
+import { sessionRoutes } from "./session-routes";
 import {
   COMMENT_PAGE_SIZE,
   PAGE_SIZE,
   QUERY_MAX,
   parseCommentInput,
   parseModerationInput,
-  parsePostInput,
   PUBLIC_EVENT_KINDS,
-  withoutNul,
   type PostComment,
   type PostDetail,
   type TimelineEntry,
   type TimelineEvent,
 } from "./posts";
-import { consume, type LimitName } from "./rate-limit";
-import { clearedSessionCookie, readSessionToken, sessionCookie, sha256, startSession } from "./session";
+import { sha256 } from "./session";
 import { emit, type WebhookEvent } from "./webhooks";
 import type { WebhookComment, WebhookEventType } from "../host/webhook";
 
 const isSort = (value: string): value is Sort => (SORTS as readonly string[]).includes(value);
 const isStatus = (value: string): value is Status => (STATUSES as readonly string[]).includes(value);
 
-/** What a platform entry passes with each request. */
-export interface Platform {
-  /** The board's database, sign-in and static files, for its config (see `loadBoard`). */
-  inputs: InputsFor;
-  /** Keeps background work (pruning, webhooks) going after the response, where the platform has it. */
-  waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
-  /** The client's IP address, for the per-address rate limits. */
-  clientIp?: string | null | undefined;
-  /** How this platform gets file storage, for the error when `images` is on without it (`STORAGE_FIX`). */
-  storageFix?: string | undefined;
-}
-
-type AppEnv = { Bindings: Platform & { board: Board }; Variables: { board: Board; viewer: Viewer } };
+export type { Platform } from "./app-request";
 
 /**
  * Where a request lands on a board at `basePath` (such as "/feedback"; "" at the root of its host):
@@ -80,8 +69,20 @@ function withBasePath(response: Response, basePath: string): Response {
  */
 export function boardRoutes(boardConfig?: BoardConfig) {
   const app = new Hono<AppEnv>();
+  app.onError((error, c) => {
+    if (privatePath(c.req.path)) return c.json({ error: "app_details_unavailable" }, 503, PRIVATE_NO_STORE);
+    if (error instanceof HTTPException) return error.getResponse();
+    console.error(error);
+    return c.text("Internal Server Error", 500);
+  });
+  app.use(async (c, next) => {
+    await next();
+    if (!privatePath(c.req.path)) return;
+    c.header("cache-control", PRIVATE_NO_STORE["cache-control"]);
+    c.header("etag", undefined);
+    c.header("last-modified", undefined);
+  });
 
-  const noStore = { "cache-control": "no-store" };
   const viewerId = (viewer: Viewer) => (viewer.kind === "user" ? viewer.userId : null);
 
   app.use(async (c, next) => {
@@ -92,7 +93,9 @@ export function boardRoutes(boardConfig?: BoardConfig) {
       c.set("viewer", { kind: "anonymous" });
       return next();
     }
-    const { viewer, renewedCookie } = await getViewer(c.req.raw, board);
+    // Sensitive reads/checks never revive an older cookie after a session switch.
+    const renew = !privatePath(c.req.path) || (c.req.path === "/api/session/launch" && !board.config.appDetails);
+    const { viewer, renewedCookie } = await getViewer(c.req.raw, board, Date.now(), renew);
     c.set("viewer", viewer);
     await next();
     if (renewedCookie && !c.res.headers.has("set-cookie")) c.res.headers.append("set-cookie", renewedCookie);
@@ -114,21 +117,6 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     await next();
   });
 
-  /** Answers 401 or 403 when the viewer may not, or null when they may. */
-  function denied(c: Context<AppEnv>, action: Action) {
-    const viewer = c.get("viewer");
-    if (can(viewer, action)) return null;
-    return viewer.kind === "user"
-      ? c.json({ error: "forbidden" }, 403, noStore)
-      : c.json({ error: "sign_in_required" }, 401, noStore);
-  }
-
-  async function limited(c: Context<AppEnv>, name: LimitName, subject: string) {
-    const retryAfter = await consume(c.get("board").db, name, subject);
-    if (retryAfter === null) return null;
-    return c.json({ error: "rate_limited", retryAfter }, 429, { ...noStore, "retry-after": String(retryAfter) });
-  }
-
   /**
    * Deletes a bounded batch of expired rows after a write, without delaying the response. Every
    * write adds at most a couple of rows, so pruning on each one keeps the tables bounded. With
@@ -138,10 +126,12 @@ export function boardRoutes(boardConfig?: BoardConfig) {
    * still runs, just unawaited; either way a failure is logged and never reaches the response.
    */
   function pruneAfterWrite(c: Context<AppEnv>) {
-    const { db, storage } = c.get("board");
+    const board = c.get("board");
+    const { db, storage } = board;
     const pruning = Promise.resolve()
       .then(async () => {
         const now = Date.now();
+        if (board.config.appDetails) await pruneAppDetails(board, now);
         await db.pruneExpired(now);
         if (!storage || !db.images) return;
         const ids = await db.images.claimFiles(now);
@@ -151,7 +141,8 @@ export function boardRoutes(boardConfig?: BoardConfig) {
         await sendFinalRemovals(c, ids);
       })
       .catch((error: unknown) => {
-        console.error("cherami: pruning expired rows failed", error);
+        if (privatePath(c.req.path)) console.error("cherami: pruning expired rows failed");
+        else console.error("cherami: pruning expired rows failed", error);
       });
     c.env.waitUntil?.(pruning);
   }
@@ -289,14 +280,6 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     c.env.waitUntil?.(sending);
   }
 
-  async function readJson(c: Context<AppEnv>): Promise<unknown> {
-    try {
-      return await c.req.json();
-    } catch {
-      return undefined;
-    }
-  }
-
   // Health, for `cherami check` and uptime checks: whether the database answers with the tables
   // this release's migrations make. It reads one page of posts the admin way and a session that
   // can't exist, which touch every migration's tables, and says only "ok" or why not: no counts,
@@ -323,110 +306,9 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     return c.json({ status: "ok" }, 200, noStore);
   });
 
-  // Session: who is signed in, the token exchange, and sign-out.
+  sessionRoutes(app, pruneAfterWrite);
+  feedbackDraftRoutes(app);
 
-  app.get("/api/session", (c) => c.json({ viewer: publicViewer(c.get("viewer")) }, 200, noStore));
-
-  app.post("/api/session", async (c) => {
-    const { auth } = c.get("board");
-    if (!auth) return c.json({ error: "sign_in_not_configured" }, 404, noStore);
-    // The token, and the state of the sign-in this tab started (from the return URL).
-    const body = (await readJson(c)) as { token?: unknown; state?: unknown } | undefined;
-    const state = body?.state;
-    if (typeof state !== "string" || state.length === 0 || state.length > 255) {
-      return c.json({ error: "state required" }, 400, noStore);
-    }
-    return signInWith(c, body?.token, "handoff", async (token, now) => {
-      const handoff = await auth.verifyHandoff(token, now);
-      // A token answers one sign-in: the one this tab started, and nobody else's (login CSRF).
-      if (handoff.state !== state) throw new InvalidHandoff("it answers a different sign-in");
-      return handoff;
-    });
-  });
-
-  // A launch link (`createLaunchUrl` in cherami/host): an app opens the board already signed in.
-  // No tab started it, so there's no state to match; the token is its own kind, lives at most 60
-  // seconds and works once, and the page shows who it signed in (the trade-off in the docs).
-  app.post("/api/session/launch", async (c) => {
-    const { auth } = c.get("board");
-    if (!auth) return c.json({ error: "sign_in_not_configured" }, 404, noStore);
-    const body = (await readJson(c)) as { token?: unknown } | undefined;
-    return signInWith(c, body?.token, "launch", async (token, now) => {
-      if (!auth.verifyLaunch) throw new InvalidHandoff("this board's auth adapter doesn't accept launch tokens");
-      return auth.verifyLaunch(token, now);
-    });
-  });
-
-  /**
-   * Exchanges a verified token for a session: what the handoff and the launch sign-ins share.
-   * `verify` answers the token's user and ID, or why it's refused.
-   */
-  async function signInWith(
-    c: Context<AppEnv>,
-    token: unknown,
-    kind: "handoff" | "launch",
-    verify: (token: string, now: number) => Promise<Launch>,
-  ) {
-    const { db, auth } = c.get("board");
-    if (typeof token !== "string" || token.length === 0 || token.length > 8192) {
-      return c.json({ error: "token required" }, 400, noStore);
-    }
-    const ip = c.env.clientIp ?? "unknown";
-    const tooMany = await limited(c, "exchange", await sha256(`cherami ${ip}`));
-    if (tooMany) return tooMany;
-
-    const refuse = (why: string) => {
-      console.warn(kind === "handoff" ? "cherami: rejected handoff token:" : "cherami: rejected launch token:", why);
-      return c.json({ error: "sign_in_again" }, 401, noStore);
-    };
-    const now = Date.now();
-    let verified;
-    try {
-      verified = await verify(token, now);
-    } catch (error) {
-      if (error instanceof SignInUnavailable) {
-        console.error("cherami: sign-in unavailable", error.cause);
-        return c.json({ error: "sign_in_unavailable" }, 503, noStore);
-      }
-      if (error instanceof InvalidHandoff) return refuse(error.message);
-      throw error;
-    }
-
-    // IDs are stored and matched exactly, and Postgres can't store NUL (U+0000), so an ID with
-    // one is refused on every database. A display name just loses it, as typed text does.
-    if (verified.tokenId.includes("\0") || verified.user.hostUserId.includes("\0")) {
-      return refuse("an ID has a NUL character");
-    }
-    const user = { ...verified.user, displayName: withoutNul(verified.user.displayName) };
-
-    // Each token works once: its ID is kept until the token would have expired anyway. Handoff and
-    // launch tokens share the one store of used IDs; their kinds are told apart by `typ`.
-    if (!(await db.useHandoff(verified.tokenId, verified.expiresAt))) return refuse("already used");
-
-    // Only the host user ID and display name are stored; the name is refreshed on every sign-in.
-    const userId = await db.upsertUser(user, now);
-    const previous = readSessionToken(c.req.raw, c.get("board").config.basePath);
-    if (previous) await db.deleteSession(await sha256(previous));
-    const session = await startSession(db, userId, now);
-    pruneAfterWrite(c);
-
-    return c.json({ viewer: { displayName: user.displayName, admin: auth!.isAdmin(verified.user) } }, 200, {
-      ...noStore,
-      "set-cookie": sessionCookie(session.token, session.expiresAt, now, c.get("board").config.basePath),
-    });
-  }
-
-  app.delete("/api/session", async (c) => {
-    const viewer = c.get("viewer");
-    const board = c.get("board");
-    if (viewer.kind === "user") await board.db.deleteSession(viewer.sessionHash);
-    return c.json({ viewer: null }, 200, { ...noStore, "set-cookie": clearedSessionCookie(board.config.basePath) });
-  });
-
-  // Posts
-
-  // The public list. Admins get the admin view (hidden flags, latest changes, the hidden count),
-  // and `hidden=true` lists only hidden posts, for admins alone. `q` searches the titles and details.
   app.get("/api/posts", async (c) => {
     const sort = c.req.query("sort") ?? "top";
     const status = c.req.query("status") ?? "all";
@@ -460,29 +342,9 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     }
   });
 
-  app.post("/api/posts", async (c) => {
-    const refused = denied(c, "post");
-    if (refused) return refused;
-    const viewer = c.get("viewer");
-    if (viewer.kind !== "user") return c.json({ error: "sign_in_required" }, 401, noStore);
-    const input = parsePostInput(await readJson(c));
-    if (!input.ok) return c.json({ error: "invalid", fields: input.errors }, 400, noStore);
-    const { config, db } = c.get("board");
-    const badImages = c.json({ error: "invalid", fields: [{ field: "images", error: "invalid" }] }, 400, noStore);
-    // Images attach only while uploads are on.
-    if (input.value.images && (!config.images || !db.images)) return badImages;
-    const tooMany = await limited(c, "post", String(viewer.userId));
-    if (tooMany) return tooMany;
-    let post;
-    try {
-      post = await db.createPost(viewer.userId, input.value, Date.now());
-    } catch (error) {
-      if (error instanceof InvalidImages) return badImages;
-      throw error;
-    }
+  postCreateRoutes(app, (c, post) => {
     pruneAfterWrite(c);
     sendEvent(c, { type: "post.created", post });
-    return c.json({ post }, 201, noStore);
   });
 
   // Images: a signed-in person uploads one image at a time, before posting, as the request body
@@ -819,6 +681,9 @@ export function boardRoutes(boardConfig?: BoardConfig) {
       try {
         board = loadBoard(platform.inputs, request, boardConfig, platform.storageFix);
       } catch (error) {
+        if (privatePath(new URL(request.url).pathname)) {
+          return Response.json({ error: "app_details_unavailable" }, { status: 503, headers: PRIVATE_NO_STORE });
+        }
         console.error(error);
         return new Response("Internal Server Error", { status: 500 });
       }
@@ -838,31 +703,6 @@ function errorText(error: unknown): string {
     cause = cause instanceof Error ? cause.cause : undefined;
   }
   return parts.join("\n");
-}
-
-/** The request's body, or null when it's longer than `max` bytes. */
-async function readAtMost(request: Request, max: number): Promise<Uint8Array | null> {
-  if (!request.body) return new Uint8Array();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = request.body.getReader();
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > max) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(size);
-  let at = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, at);
-    at += chunk.length;
-  }
-  return bytes;
 }
 
 /**

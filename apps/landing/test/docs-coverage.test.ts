@@ -81,19 +81,20 @@ describe("docs coverage", () => {
   });
 
   it("names every sign-in failure the Worker logs or throws", () => {
-    const logged = [...pkg("worker/app.ts").matchAll(/console\.(?:warn|error)\("(cherami: [^"]*)"/g)]
+    const routes = pkg("worker/app.ts") + pkg("worker/session-routes.ts");
+    const logged = [...routes.matchAll(/console\.(?:warn|error)\("(cherami: [^"]*)"/g)]
       .map((m) => m[1]!)
-      .filter((message) => /handoff|sign-in/.test(message))
+      .filter((message) => /handoff|sign-in|rejected launch token/.test(message))
       .flatMap((message) => message.split(/(?<=handoff token:) /));
     // A refused token's line is its kind's prefix and the reason: `refuse("…")` or a thrown InvalidHandoff.
-    const prefixes = [...pkg("worker/app.ts").matchAll(/"(cherami: rejected \w+ token:)"/g)].map((m) => m[1]!);
+    const prefixes = [...routes.matchAll(/"(cherami: rejected \w+ token:)"/g)].map((m) => m[1]!);
     assert.deepEqual(prefixes, ["cherami: rejected handoff token:", "cherami: rejected launch token:"]);
-    const refusals = [...pkg("worker/app.ts").matchAll(/refuse\("([^"]*)"\)/g)].map((m) => m[1]!);
+    const refusals = [...routes.matchAll(/refuse\("([^"]*)"\)/g)].map((m) => m[1]!);
     const messages = [
       ...logged,
       ...prefixes,
       ...refusals,
-      ...thrown(pkg("worker/app.ts"), "InvalidHandoff"),
+      ...thrown(routes, "InvalidHandoff"),
       ...thrown(pkg("worker/handoff.ts"), "InvalidHandoff"),
     ];
     assert.ok(messages.includes("cherami: sign-in unavailable") && messages.includes("already used"));

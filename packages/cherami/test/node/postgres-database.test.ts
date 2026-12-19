@@ -4,6 +4,7 @@ import { Client, Pool } from "pg";
 import { afterAll, describe } from "vitest";
 import { migrate, postgresTarget } from "../../src/cli/migrate";
 import { postgresDatabase } from "../../src/worker/postgres";
+import { appDetailsContract } from "../worker/app-details-contract";
 import { databaseContract } from "../worker/database-contract";
 import { createDatabase, POSTGRES_URL } from "./postgres";
 
@@ -26,8 +27,9 @@ describe.skipIf(!POSTGRES_URL)("Postgres", () => {
       pool = new Pool({ connectionString: database.url, max: 10 });
     } else {
       await pool.query(
-        "TRUNCATE comments, post_images, users, posts, votes, handoff_tokens, sessions, rate_limits, moderation_events RESTART IDENTITY CASCADE",
+        "TRUNCATE feedback_draft_stage, comments, post_images, users, posts, votes, handoff_tokens, sessions, rate_limits, moderation_events RESTART IDENTITY CASCADE",
       );
+      await pool.query("ALTER TABLE post_app_details DROP CONSTRAINT IF EXISTS refuse_app_details");
     }
     const opened = pool;
     return {
@@ -35,6 +37,10 @@ describe.skipIf(!POSTGRES_URL)("Postgres", () => {
       deletePost: async (id: number) => {
         await opened.query("DELETE FROM posts WHERE id = $1", [id]);
       },
+      refuseAttachment: async () => {
+        await opened.query("ALTER TABLE post_app_details ADD CONSTRAINT refuse_app_details CHECK (FALSE)");
+      },
+      count: async (table: string) => Number((await opened.query(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0]?.n),
     };
   }
 
@@ -44,4 +50,5 @@ describe.skipIf(!POSTGRES_URL)("Postgres", () => {
   });
 
   databaseContract("Postgres", fresh);
+  appDetailsContract("Postgres", fresh);
 });

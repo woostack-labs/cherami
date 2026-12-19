@@ -99,6 +99,8 @@ export function PostMenu(props: {
   onStatus: (status: Status) => void;
   onEdit: () => void;
   onHidden: (hidden: boolean) => void;
+  /** On feature-enabled post pages only; never gated on attachment presence. */
+  onPrivateDetails?: () => void;
   /**
    * On the board, the record is the menu's last item and opens the post page (where the full
    * record shows), so keyboard and screen-reader users reach it like any other item. The post
@@ -120,8 +122,15 @@ export function PostMenu(props: {
         <More />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Positioner className="ca-menu-positioner" align="end" sideOffset={4}>
-          <Menu.Popup data-ca="admin-menu">
+        <Menu.Positioner
+          className="ca-menu-positioner"
+          align="end"
+          sideOffset={4}
+          {...(props.onPrivateDetails
+            ? { collisionAvoidance: { side: "shift", align: "shift", fallbackAxisSide: "none" } }
+            : {})}
+        >
+          <Menu.Popup data-ca="admin-menu" data-private-action={props.onPrivateDetails ? "" : undefined}>
             <Menu.Group>
               <Menu.GroupLabel className="ca-menu-label">{labels.statusPrefix}</Menu.GroupLabel>
               <Menu.RadioGroup
@@ -153,6 +162,12 @@ export function PostMenu(props: {
               <Menu.Item data-ca="admin-menu-item" onClick={() => props.comments?.onLock(!props.comments.locked)}>
                 {props.comments.locked ? <Unlock /> : <Lock />}
                 {props.comments.locked ? labels.unlockComments : labels.lockComments}
+              </Menu.Item>
+            ) : null}
+            {props.onPrivateDetails ? (
+              <Menu.Item data-ca="admin-menu-item" onClick={props.onPrivateDetails}>
+                <Lock />
+                {labels.viewPrivateAppDetails}
               </Menu.Item>
             ) : null}
             {props.openPost ? (

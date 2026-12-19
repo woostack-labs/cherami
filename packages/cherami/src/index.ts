@@ -10,6 +10,8 @@ export type { BoardHandler, RequestContext } from "./worker/handler";
 export type { Adapters, Assets, BoardInputs, Env } from "./worker/board";
 export { InvalidHandoff, SignInUnavailable } from "./worker/auth";
 export type { AuthAdapter, Handoff, Launch, VerifiedUser } from "./worker/auth";
+export type { AppDetailsRecords, DraftKey, DraftRegistration } from "./worker/app-details";
+export type { AppDetail } from "./host/app-details";
 export { jwtAuth } from "./worker/handoff";
 export type { JwtAuthOptions } from "./worker/handoff";
 export {

@@ -14,6 +14,7 @@ import { SignInNotice } from "./components/SignInNotice";
 import { setBasePath } from "./base";
 import { ConfigContext } from "./config-context";
 import { boardHref, useRoute } from "./router";
+import { currentDraftScope } from "./draft-session";
 
 export function App({
   config,
@@ -56,7 +57,13 @@ export function App({
 
   return (
     <ConfigContext.Provider value={config}>
-      <AuthProvider announce={announce} handoff={handoff} launch={launch} viewer={viewer}>
+      <AuthProvider
+        announce={announce}
+        handoff={handoff}
+        launch={launch}
+        viewer={viewer}
+        draftScope={currentDraftScope()}
+      >
         <a data-ca="skip-link" href="#main">
           {labels.skipToPosts}
         </a>

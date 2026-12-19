@@ -22,7 +22,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLaunchUrl, mintHandoffToken, signInHandler } from "cherami/host";
+import { createFeedbackDraftLaunch, createLaunchUrl, mintHandoffToken, signInHandler } from "cherami/host";
 import { checkCommand, checkUnmigrated } from "./check-cases.ts";
 import { checkAutoSignIn, checkInBrowser, checkLaunch, LOCATIONS, parseUrl, strayUrls } from "./location-checks.ts";
 
@@ -107,6 +107,7 @@ async function runAt(boardUrl: string, autoSignIn: boolean) {
     ...process.env,
     BOARD_URL: boardUrl,
     LANTERN_URL: LANTERN,
+    APP_DETAILS_DEMO: "on",
     AUTO_SIGN_IN: autoSignIn ? "on" : "off",
     WRANGLER_SEND_METRICS: "false",
   };
@@ -299,7 +300,7 @@ async function checkBoard(boardUrl: string, origin: string, basePath: string, wh
     upstream: SERVER,
     boardUrl,
     secret: SECRET,
-    host: { createLaunchUrl, mintHandoffToken },
+    host: { createFeedbackDraftLaunch, createLaunchUrl, mintHandoffToken },
     lanternOrigin: LANTERN,
     lantern: feedbackSignIn,
     deepLink: `${basePath}/posts/${post.id}?ref=app`,

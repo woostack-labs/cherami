@@ -3,6 +3,7 @@
 import bundledConfig from "virtual:cherami/board-config";
 import type { BoardConfig } from "../config/types";
 import type { AuthAdapter } from "./auth";
+import { APP_DETAILS_METHODS, type AppDetailsRecords } from "./app-details";
 import { d1Database } from "./d1";
 import type { Database } from "./database";
 import { jwtAuth } from "./handoff";
@@ -126,6 +127,17 @@ export function checkInputs(
       "cherami: `comments` is on, but the database adapter doesn't store comments (it has no `comments`).",
     );
   }
+  if (config.appDetails) {
+    if (!config.url || !auth?.verifyLaunch || !auth.verifyDraftRegistration) {
+      throw new Error(
+        "cherami: `appDetails` needs a board URL and auth with launch and draft registration verification.",
+      );
+    }
+    const details = inputs.database.appDetails;
+    if (!details || APP_DETAILS_METHODS.some((method) => typeof details[method] !== "function")) {
+      throw new Error("cherami: `appDetails` is on, but the database adapter does not support private app details.");
+    }
+  }
   return { auth, webhooks: loadWebhooks(config, inputs.env) };
 }
 
@@ -171,13 +183,14 @@ function forwarded<T extends object>(original: T, methods: readonly (keyof T)[],
  * Without file storage, a board shows no images: its posts' image records are left as they are
  * (putting the storage back brings them back), but no post lists or offers them.
  */
-function withoutImages(db: Database): Database {
+function withoutImages(db: Database, appDetails: boolean): Database {
   const strip = <T extends { imageCount?: number; images?: unknown } | null>(post: T): T => {
     if (!post) return post;
     const { imageCount: _count, images: _images, ...rest } = post;
     return rest as T;
   };
   return forwarded(db, FORWARDED_DATABASE_METHODS, {
+    ...(appDetails ? appDetailsProjection(db.appDetails!, strip) : {}),
     ...(db.comments
       ? {
           comments: forwarded(db.comments, ["list", "events", "postState", "find", "add", "delete", "setHidden"]),
@@ -197,7 +210,7 @@ function withoutImages(db: Database): Database {
  * With comments off, a board shows none: its posts' comments are left as they are (turning
  * comments back on brings them back), but no post counts them or says they're locked.
  */
-function withoutComments(db: Database): Database {
+function withoutComments(db: Database, appDetails: boolean): Database {
   const strip = <T extends { commentCount?: number; commentsLocked?: true } | null>(post: T): T => {
     if (!post) return post;
     const { commentCount: _count, commentsLocked: _locked, ...rest } = post;
@@ -205,6 +218,7 @@ function withoutComments(db: Database): Database {
   };
   const images = db.images;
   return forwarded(db, FORWARDED_DATABASE_METHODS, {
+    ...(appDetails ? appDetailsProjection(db.appDetails!, strip) : {}),
     ...(images
       ? {
           images: forwarded(images, ["add", "find", "claimFiles", "forgetFiles"], {
@@ -221,6 +235,19 @@ function withoutComments(db: Database): Database {
     moderatePost: async (...args) => strip(await db.moderatePost(...args)),
     createPost: async (...args) => strip(await db.createPost(...args)),
   });
+}
+
+function appDetailsProjection(
+  records: AppDetailsRecords,
+  strip: (
+    post: Awaited<ReturnType<AppDetailsRecords["createPost"]>>,
+  ) => Awaited<ReturnType<AppDetailsRecords["createPost"]>>,
+): Pick<Database, "appDetails"> {
+  return {
+    appDetails: forwarded(records, ["stage", "claim", "read", "check", "prune"], {
+      createPost: async (...args) => strip(await records.createPost(...args)),
+    }),
+  };
 }
 
 let warnedIgnored = false;
@@ -248,6 +275,14 @@ export function loadBoard(inputs: InputsFor, _request: Request, hostConfig?: Boa
   const board = inputs(config);
   const { database, assets, storage = null } = board;
   const { auth, webhooks } = checkInputs(config, board, storageFix);
-  const withImages = storage ? database : withoutImages(database);
-  return { config, db: config.comments ? withImages : withoutComments(withImages), auth, assets, storage, webhooks };
+  const appDetails = config.appDetails === true;
+  const withImages = storage ? database : withoutImages(database, appDetails);
+  return {
+    config,
+    db: config.comments ? withImages : withoutComments(withImages, appDetails),
+    auth,
+    assets,
+    storage,
+    webhooks,
+  };
 }

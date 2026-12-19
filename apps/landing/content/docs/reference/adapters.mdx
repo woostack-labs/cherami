@@ -154,6 +154,12 @@ A board's comments: flat, oldest first, under one post. The routes decide who ma
 
 Deleting a post deletes its comments.
 
+### Private app details
+
+The built-in verifier rejects a credential that is **not a draft registration** and refuses an **invalid draft registration**. The route returns a generic error without the credential or fields.
+
+Only boards with `appDetails: true` need `Database.appDetails` (`AppDetailsRecords`) and auth with `verifyLaunch` and `verifyDraftRegistration`. All built-in adapters support them. Keep registration credentials separate from sign-in credentials. The storage methods stage a payload once, claim and clear it atomically, commit selected details with the new post, vote and images, and read only with a live session before expiry. Use the current data store for session checks, not a lagging replica. Keep details out of ordinary post results and logs. `prune` deletes a bounded batch; actual post deletion must also remove the attachment. See [Open a feedback draft with app details](/docs/guides/feedback-drafts/).
+
 ## FileStorage
 
 Where uploaded images are kept, under the board's own random IDs. The board checks every file before it stores it and decides who may read it; the adapter only keeps bytes.

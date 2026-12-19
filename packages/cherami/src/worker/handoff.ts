@@ -5,6 +5,8 @@ import type { ResolvedHost } from "../config/types";
 import { InvalidHandoff, SignInUnavailable, type AuthAdapter, type Handoff, type Launch } from "./auth";
 import { parseLocation } from "../config/location";
 import { getJwks, type KeySource } from "./jwks";
+import { DRAFT_REGISTRATION_TYPE, parseAppDetails } from "../host/app-details";
+import type { DraftRegistration } from "./app-details";
 
 /** Longest lifetime (exp - iat) a handoff token may have. */
 export const MAX_TOKEN_LIFETIME = 120;
@@ -54,13 +56,11 @@ interface TokenKind {
   requiredClaims: string[];
   /** Longest lifetime, in seconds. */
   maxLifetime: number;
-  /** Whether it's a launch token: its `typ` must be LAUNCH_TOKEN_TYPE, and no other kind's may be. */
-  launch: boolean;
+  purpose: "handoff" | "launch" | "draft";
 }
 
 // `typ` compared as RFC 7515 says: case-insensitive, with an optional "application/" in front.
-const isLaunchType = (typ: unknown) =>
-  typeof typ === "string" && typ.toLowerCase().replace(/^application\//, "") === LAUNCH_TOKEN_TYPE;
+const normalType = (typ: unknown) => (typeof typ === "string" ? typ.toLowerCase().replace(/^application\//, "") : "");
 
 /**
  * Checks a token's signature and the claims every token the board accepts shares: audience = this
@@ -75,8 +75,8 @@ async function verifyToken(token: string, options: JwtAuthOptions, now: number, 
   const { host, secret } = options;
   const claims = {
     audience: audienceOf(options),
-    clockTolerance: CLOCK_SKEW,
-    maxTokenAge: kind.maxLifetime + CLOCK_SKEW,
+    clockTolerance: kind.purpose === "draft" ? 0 : CLOCK_SKEW,
+    maxTokenAge: kind.maxLifetime + (kind.purpose === "draft" ? 0 : CLOCK_SKEW),
     requiredClaims: kind.requiredClaims,
     currentDate: new Date(now),
     ...(host.issuer ? { issuer: host.issuer } : {}),
@@ -89,8 +89,15 @@ async function verifyToken(token: string, options: JwtAuthOptions, now: number, 
     throw new InvalidHandoff(error instanceof Error ? error.message : "invalid token", { cause: error });
   }
   // Before the signature, so a token of the wrong kind costs no key fetch.
-  if (kind.launch && !isLaunchType(typ)) throw new InvalidHandoff("it isn't a launch token (typ)");
-  if (!kind.launch && isLaunchType(typ)) throw new InvalidHandoff("a launch token can't be used as a handoff token");
+  const type = normalType(typ);
+  if (kind.purpose === "draft" && type !== DRAFT_REGISTRATION_TYPE)
+    throw new InvalidHandoff("not a draft registration");
+  if (kind.purpose !== "draft" && type === DRAFT_REGISTRATION_TYPE) throw new InvalidHandoff("not a sign-in token");
+  if (kind.purpose === "launch" && type !== LAUNCH_TOKEN_TYPE)
+    throw new InvalidHandoff("it isn't a launch token (typ)");
+  if (kind.purpose === "handoff" && type === LAUNCH_TOKEN_TYPE) {
+    throw new InvalidHandoff("a launch token can't be used as a handoff token");
+  }
   const source = keySourceOrNull(options);
   try {
     if (alg === SECRET_ALG) {
@@ -149,7 +156,7 @@ export async function verifyHandoff(token: string, options: JwtAuthOptions & { n
   const payload = await verifyToken(token, options, now, {
     requiredClaims: ["sub", "exp", "iat", "jti", "nonce"],
     maxLifetime: MAX_TOKEN_LIFETIME,
-    launch: false,
+    purpose: "handoff",
   });
 
   const { sub, jti, iat, exp, name, nonce } = payload;
@@ -173,7 +180,7 @@ export async function verifyLaunch(token: string, options: JwtAuthOptions & { no
   const payload = await verifyToken(token, options, now, {
     requiredClaims: ["sub", "exp", "iat", "jti"],
     maxLifetime: MAX_LAUNCH_LIFETIME,
-    launch: true,
+    purpose: "launch",
   });
   const { sub, jti, iat, exp, name } = payload;
   if (payload.nonce !== undefined) throw new InvalidHandoff("a launch token has no nonce");
@@ -183,7 +190,44 @@ export async function verifyLaunch(token: string, options: JwtAuthOptions & { no
   }
   const displayName = typeof name === "string" ? normalizeDisplayName(name) : "";
   if (!displayName) throw new InvalidHandoff("the token has no display name (name claim)");
-  return { user: { hostUserId: sub, displayName }, tokenId: jti, expiresAt: (exp + CLOCK_SKEW) * 1000 };
+  return {
+    user: { hostUserId: sub, displayName },
+    tokenId: jti,
+    expiresAt: (exp + CLOCK_SKEW) * 1000,
+    ...(payload.draft === true && Number.isSafeInteger(exp) ? { draftExpiresAt: exp * 1000 } : {}),
+  };
+}
+
+async function verifyDraftRegistration(
+  token: string,
+  options: JwtAuthOptions,
+  now: number,
+): Promise<DraftRegistration> {
+  const payload = await verifyToken(token, options, now, {
+    requiredClaims: ["aud", "sub", "exp", "iat", "jti", "fields"],
+    maxLifetime: MAX_LAUNCH_LIFETIME,
+    purpose: "draft",
+  });
+  const { aud, sub, exp, iat, jti } = payload;
+  const fields = parseAppDetails(payload.fields);
+  if (
+    aud !== audienceOf(options) ||
+    !isId(sub) ||
+    !isId(jti) ||
+    sub.includes("\0") ||
+    jti.includes("\0") ||
+    typeof iat !== "number" ||
+    !Number.isSafeInteger(iat) ||
+    typeof exp !== "number" ||
+    !Number.isSafeInteger(exp) ||
+    exp <= iat ||
+    exp - iat > MAX_LAUNCH_LIFETIME ||
+    iat * 1000 > now ||
+    exp * 1000 <= now ||
+    !fields
+  )
+    throw new InvalidHandoff("invalid draft registration");
+  return { boardUrl: aud, launchId: jti, subject: sub, expiresAt: exp * 1000, fields };
 }
 
 /**
@@ -246,6 +290,7 @@ export function jwtAuth(options: JwtAuthOptions): AuthAdapter {
   return {
     verifyHandoff: (token, now) => verifyHandoff(token, { ...options, now }),
     verifyLaunch: (token, now) => verifyLaunch(token, { ...options, now }),
+    verifyDraftRegistration: (token, now) => verifyDraftRegistration(token, options, now),
     isAdmin: (user) => options.host.adminUserIds.includes(user.hostUserId),
   };
 }

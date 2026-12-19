@@ -1,0 +1,61 @@
+---
+title: Open a feedback draft with app details
+description: Let someone open a signed-in draft from your app and choose whether to share a few details privately with board admins.
+---
+
+Open a draft from Help, an error screen, or another feedback entry. People can inspect and remove details. The checkbox starts unchecked. Only **Post** publishes.
+
+## Turn it on
+
+Use matching board and `cherami/host` versions with [sign-in connected](/docs/guides/sign-in/). [Apply](/docs/guides/upgrade/) `0007_private_app_details.sql`, then set `appDetails: true` in `cherami.config.ts`. D1, libSQL and Postgres support it; custom adapters need the [optional capability](/docs/reference/adapters/#private-app-details). Exclude request and response bodies and database parameters from logs, error reports, analytics and caches (including proxies and service workers).
+
+## Open the draft
+
+Use one authenticated POST handler. Choose the HTTPS board address (with its base path) and the fields on the server. These are synthetic examples:
+
+```ts
+import { createFeedbackDraftLaunch } from "cherami/host";
+
+const details = new Map([
+  ["help", [{ label: "App build", value: "demo-42" }]],
+  ["error", [{ label: "Error code", value: "DEMO-E17" }]],
+  ["plain", []],
+]);
+const headers = { "cache-control": "private, no-store" };
+
+// POST /api/feedback-draft, after your app checks the request's origin or CSRF token.
+export async function feedbackDraft(request: Request, env: Env) {
+  const user = await currentUser(request);
+  if (!user) return new Response("Sign in first", { status: 401, headers });
+  const input = await request.json().catch(() => null);
+  const fields = details.get(input?.entry);
+  if (!fields) return new Response("Unknown feedback entry", { status: 400, headers });
+  try {
+    const url = await createFeedbackDraftLaunch({
+      boardUrl: "https://lantern.example/feedback",
+      secret: env.CHERAMI_SECRET,
+      user: { id: user.id, name: user.displayName },
+      fields,
+    });
+    return Response.json({ url }, { headers });
+  } catch {
+    return new Response("Couldn’t open feedback. Try again.", { status: 503, headers });
+  }
+}
+```
+
+Send `entry: "help"`, `"error"` or `"plain"`. [Open the URL immediately](/docs/guides/native-app/#2-open-it-in-the-app); don't log, share or save it. It signs in whoever opens it first. In a shared Worker, pass the board handler as `register`. For key-pair sign-in, use `key` and the configured `issuer` instead of `secret`.
+
+Choose at most six unique, short labels (up to 32 simple characters), with one line of literal text per value (up to 120 characters, 2 KiB total for the fields). Don't send secrets, personal identifiers, raw errors, logs or screenshots. People can still add their own images if your board offers uploads; those are ordinary post images, separate from the private choice.
+
+## Where details go
+
+The handoff expires within 60 seconds and clears its fields on pickup. Reloading or changing sessions discards the draft. Reopen it from the app.
+
+- `cherami/host: invalid app details`: check the field limits.
+- `cherami/host: feedback draft launch needs HTTPS`: check the board address.
+- `cherami/host: feedback draft could not be opened; check the board setup or try again`: check sign-in, the setting and migration.
+
+Current board admins can open **More → View private app details** on a post for 90 days from posting, or until the post is deleted, whichever comes first. Hiding or closing a post doesn't delete it. Details aren't shown in ordinary post responses or sent with post notifications.
+
+Expired details aren't readable through the board. Writes clean up expired rows in small batches, so quiet or disabled boards may keep them in storage longer. If you manage the database, periodically delete rows with `expires_at` at or before the current Unix time in milliseconds from `feedback_draft_stage` and `post_app_details`. Apply the same cleanup after restoring a backup. Earlier copies can persist under your normal backup policies; the access cutoff isn't a promise of timed erasure.

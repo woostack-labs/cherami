@@ -5,6 +5,8 @@ description: Open the feedback board already signed in from your iOS or Android 
 
 Your app has a **Feedback** button. When someone taps it, the board opens in the app's in-app browser, already signed in as them, on the page you choose. Your app's server makes a launch link for them with `createLaunchUrl`, and the app opens it. There's no ticket table, migration or extra route to build. [How sign-in works](/docs/explanation/sign-in/#launch-links) explains what the link holds and the trade-off below.
 
+To open **New post** with optional details from your app, see [Open a feedback draft with app details](/docs/guides/feedback-drafts/).
+
 You need:
 
 - Sign-in connected with the shared secret or a key pair, as in [Connect sign-in](/docs/guides/sign-in/). Every board with `host` accepts launch links; there's no setting to turn on.
@@ -88,7 +90,7 @@ export function FeedbackButton() {
 
 Open the link, and nothing else: don't log it, put it in analytics, or send it in a message. Anyone with it in that minute is signed in as the person.
 
-**Check:** sign in to your app, tap **Feedback**, and the board opens on the page you chose, with your name in the header and "Signed in as" and your name under it. Copy the address: it has no `#launch=` part, because the board removes it straight away. Open the same link again (from your server's log while you test, say) and the board shows "Please sign in again".
+**Check:** sign in to your app, tap **Feedback**, and the board opens on the page you chose, with your name in the header and "Signed in as" and your name under it. Copy the address: it has no `#launch=` part, because the board removes it straight away. Open the same link again (keep it in memory for this test only) and the board shows "Please sign in again".
 
 ## What the board does
 
@@ -101,7 +103,7 @@ The banner is remembered per tab, so a reload keeps it and a new tab doesn't sho
 
 ## Troubleshooting
 
-A link that's been used, has expired or was made for another board shows "Please sign in again. That sign-in link expired or was already used." with **Sign in with \{app\}**, and the board stays readable. The board's log says why, in a line that starts with `cherami: rejected launch token:`:
+A link that's been used, has expired or was made for another board shows "Please sign in again. That sign-in link expired or was already used." with **Sign in with \{app\}**, and the board stays readable. Boards with app details enabled log only the refusal, without a reason. On other boards, the log line starts with `cherami: rejected launch token:`:
 
 | Log message ends with                                      | Cause and fix                                                                                                                                               |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |

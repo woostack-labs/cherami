@@ -3,11 +3,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ApiError,
+  checkDraftSession,
   exchangeLaunch,
   exchangeToken,
   fetchViewer,
   signOut as requestSignOut,
   vote,
+  type DraftPickup,
   type Viewer,
 } from "./api";
 import { onBoard } from "./base";
@@ -17,6 +19,7 @@ import type { PublicConfig } from "../config/types";
 import { useConfig } from "./config-context";
 import { fill, fillName } from "./format";
 import { parseRoute } from "./router";
+import { currentDraftScope, useDraftSession, type ActiveDraft } from "./draft-session";
 
 /** What a visitor was doing when they were sent to sign in; finished when they come back. */
 type Intent = { vote: number };
@@ -107,6 +110,11 @@ interface Auth {
   viewer: Viewer | null;
   /** Changes on sign-in and sign-out, so lists reload with the viewer's votes. */
   generation: number;
+  /** Local sensitive UI scope. Never sent to the server. */
+  privateGeneration: number;
+  draft: ActiveDraft | null;
+  draftChecked: boolean;
+  abandonDraft: () => void;
   /** False when the board has no host sign-in configured (read-only). */
   available: boolean;
   appName: string;
@@ -263,7 +271,7 @@ export function takeReturn(now = Date.now()): Return | null {
   return takeReturned(now, true);
 }
 
-type HandoffOutcome = { viewer: Viewer } | { notice: "again" | "unavailable" };
+type HandoffOutcome = { viewer: Viewer; draft?: DraftPickup } | { notice: "again" | "unavailable" };
 /** A sign-in to exchange: a handoff token for this tab's sign-in, or a launch link's token. */
 type Attempt = { kind: "handoff"; handoff: Handoff } | { kind: "launch"; token: string };
 
@@ -272,7 +280,7 @@ type Attempt = { kind: "handoff"; handoff: Handoff } | { kind: "launch"; token: 
  */
 async function complete(attempt: Attempt): Promise<HandoffOutcome> {
   try {
-    if (attempt.kind === "launch") return { viewer: await exchangeLaunch(attempt.token) };
+    if (attempt.kind === "launch") return await exchangeLaunch(attempt.token);
     const { handoff } = attempt;
     const viewer = await exchangeToken(handoff.token, handoff.state);
     if (handoff.intent) await vote(handoff.intent.vote, true).catch(() => undefined);
@@ -293,6 +301,8 @@ export function AuthProvider(props: {
   launch?: string | null | undefined;
   /** The viewer, when the page found it before the first render (automatic sign-in does). */
   viewer?: Viewer | null | undefined;
+  /** Changes on in-app navigation as well as direct loads. */
+  draftScope?: string;
 }) {
   const { children, announce, handoff } = props;
   const launch = props.launch ?? null;
@@ -319,6 +329,11 @@ export function AuthProvider(props: {
   const pendingAttempt = useRef<Attempt | null>(null);
   const promptOpener = useRef<HTMLElement | null>(null);
   const started = useRef(false);
+  const exchangeId = useRef(0);
+  const exchangeTail = useRef<Promise<unknown>>(Promise.resolve());
+  const [privateGeneration, setPrivateGeneration] = useState(0);
+  const privateEpoch = useRef(0);
+  const channel = useRef<BroadcastChannel | null>(null);
 
   // A toast waits while the pointer is over it or focus is inside it (so Undo can be reached),
   // then gets its full time again once both have left.
@@ -333,6 +348,44 @@ export function AuthProvider(props: {
     const timer = setTimeout(() => setToast(null), toastState.action ? 6000 : 4000);
     return () => clearTimeout(timer);
   }, [toastState, held]);
+
+  const draftLost = useCallback(() => toast(labels.appDraftEnded), [toast, labels.appDraftEnded]);
+  const { draft, draftChecked, takeDraft } = useDraftSession(props.draftScope ?? currentDraftScope(), draftLost);
+  const abandonDraft = useCallback(() => takeDraft(null), [takeDraft]);
+  const invalidatePrivate = useCallback(() => {
+    privateEpoch.current += 1;
+    setPrivateGeneration((n) => n + 1);
+    abandonDraft();
+  }, [abandonDraft]);
+
+  const priorDraftScope = useRef(props.draftScope);
+  useEffect(() => {
+    if (priorDraftScope.current === props.draftScope) return;
+    priorDraftScope.current = props.draftScope;
+    if (config.appDetails) privateEpoch.current += 1;
+  }, [config.appDetails, props.draftScope]);
+
+  useEffect(() => {
+    if (!config.appDetails) return;
+    // Even a pickup still in flight is abandoned if the page goes into back/forward cache.
+    const leave = () => {
+      privateEpoch.current += 1;
+    };
+    addEventListener("pagehide", leave);
+    return () => removeEventListener("pagehide", leave);
+  }, [config.appDetails]);
+
+  useEffect(() => {
+    if (!config.appDetails || typeof BroadcastChannel !== "function") return;
+    const changes = new BroadcastChannel(`cherami:session-change:${config.basePath}`);
+    channel.current = changes;
+    // Only a change signal travels between tabs, never a marker, account, token or field.
+    changes.addEventListener("message", invalidatePrivate);
+    return () => {
+      channel.current = null;
+      changes.close();
+    };
+  }, [config.appDetails, config.basePath, invalidatePrivate]);
 
   const finish = useCallback(
     (outcome: HandoffOutcome, attempt: Attempt) => {
@@ -360,25 +413,47 @@ export function AuthProvider(props: {
   );
   const exchange = useCallback(
     (attempt: Attempt) => {
-      void complete(attempt).then((outcome) => {
+      if (!config.appDetails) {
+        void complete(attempt).then((outcome) => finish(outcome, attempt));
+        return;
+      }
+      invalidatePrivate();
+      const id = ++exchangeId.current;
+      const epoch = privateEpoch.current;
+      const scope = currentDraftScope();
+      // A superseded exchange may still set a cookie. Finish exchanges in arrival order, then
+      // verify the actual current cookie before making any returned draft visible.
+      exchangeTail.current = exchangeTail.current.then(async () => {
+        if (id !== exchangeId.current) return;
+        const outcome = await complete(attempt);
+        if ("viewer" in outcome) channel.current?.postMessage("changed");
+        if (id !== exchangeId.current) return;
         finish(outcome, attempt);
+        if (!("draft" in outcome) || !outcome.draft || privateEpoch.current !== epoch || currentDraftScope() !== scope)
+          return;
+        const pickup = outcome.draft;
+        const match = await checkDraftSession(pickup.binding).catch(() => false);
+        if (id !== exchangeId.current || privateEpoch.current !== epoch || currentDraftScope() !== scope) return;
+        if (match) takeDraft({ ...pickup, id, scope });
+        else draftLost();
       });
     },
-    [finish],
+    [finish, config.appDetails, invalidatePrivate, takeDraft, draftLost],
   );
 
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    if (launch) exchange({ kind: "launch", token: launch });
-    else if (handoff) exchange({ kind: "handoff", handoff });
+    if (launch) queueMicrotask(() => exchange({ kind: "launch", token: launch }));
+    else if (handoff) queueMicrotask(() => exchange({ kind: "handoff", handoff }));
     else if (!knownViewer) {
+      const id = exchangeId.current;
       fetchViewer()
         .then((found) => {
-          setViewer(found);
+          if (id === exchangeId.current) setViewer(found);
         })
         .catch(() => {
-          setViewer(null);
+          if (id === exchangeId.current) setViewer(null);
         });
     }
   }, [exchange, handoff, launch, knownViewer]);
@@ -399,18 +474,23 @@ export function AuthProvider(props: {
   const startSignIn = useCallback(
     (intent?: Intent) => {
       if (!config.signIn) return;
+      if (config.appDetails) invalidatePrivate();
       const state = randomState();
       // Without storage the returning token can't be matched to this tab, so it won't be used.
       savePending({ state, startedAt: Date.now(), intent: intent ?? null, auto: false });
       location.assign(signInUrl(config.signIn, state));
     },
-    [config.signIn],
+    [config.signIn, config.appDetails, invalidatePrivate],
   );
 
   const auth = useMemo<Auth>(
     () => ({
       viewer,
       generation,
+      privateGeneration,
+      draft,
+      draftChecked,
+      abandonDraft,
       available: config.signIn !== null,
       appName,
       notice,
@@ -426,7 +506,18 @@ export function AuthProvider(props: {
         setPrompt(intent ? { reason, intent } : { reason });
       },
       signOut: async (options) => {
-        await requestSignOut().catch(() => undefined);
+        if (config.appDetails) {
+          invalidatePrivate();
+          exchangeId.current += 1;
+          pendingAttempt.current = null;
+          // Don't allow an older exchange to set a cookie after this sign-out.
+          const signedOut = exchangeTail.current.then(() => requestSignOut().catch(() => undefined));
+          exchangeTail.current = signedOut;
+          await signedOut;
+          channel.current?.postMessage("changed");
+        } else {
+          await requestSignOut().catch(() => undefined);
+        }
         // Signing out sticks: automatic sign-in doesn't sign them back in this browser session.
         if (config.signIn?.auto) markAutoSignInTried(config.basePath);
         focusSignIn.current = options?.focusSignIn === true;
@@ -435,6 +526,7 @@ export function AuthProvider(props: {
         announce("");
         setViewer(null);
         setGeneration((n) => n + 1);
+        if (config.appDetails) setNotice(null);
         toast(labels.signedOut);
       },
       takeFocusSignIn: () => {
@@ -451,12 +543,14 @@ export function AuthProvider(props: {
         if (banner?.acted) changeBanner(null);
       },
       sessionEnded: () => {
+        if (config.appDetails) invalidatePrivate();
         changeBanner(null);
         setViewer(null);
         setGeneration((n) => n + 1);
         setNotice("again");
       },
       adminRefused: () => {
+        if (config.appDetails) invalidatePrivate();
         setViewer((current) => (current ? { ...current, admin: false } : current));
         setGeneration((n) => n + 1);
         setNotice("refused");
@@ -467,6 +561,12 @@ export function AuthProvider(props: {
     [
       viewer,
       generation,
+      privateGeneration,
+      draft,
+      draftChecked,
+      abandonDraft,
+      invalidatePrivate,
+      config.appDetails,
       config.signIn,
       config.basePath,
       appName,

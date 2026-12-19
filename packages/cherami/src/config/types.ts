@@ -115,6 +115,29 @@ export interface Labels {
   voted: string;
   /** {n} is the new count. */
   unvoted: string;
+  // App-launched drafts and the private admin viewer. {label} is the app's field label.
+  includeAppDetails: string;
+  appDetailsPrivacy: string;
+  seeAppDetails: string;
+  appDetailsTitle: string;
+  appDetailsReview: string;
+  backToDraft: string;
+  removeDetail: string;
+  removeDetailFor: string;
+  detailRemoved: string;
+  removeAllDetails: string;
+  allDetailsRemoved: string;
+  appDetailsExpired: string;
+  appDraftEnded: string;
+  appDetailsCheck: string;
+  appDetailsPostFailed: string;
+  appDraftPostUnknown: string;
+  viewPrivateAppDetails: string;
+  privateAppDetailsTitle: string;
+  sharedAppDetails: string;
+  privateAppDetailsEmpty: string;
+  privateAppDetailsError: string;
+  closeAppDetails: string;
   // Moderation, seen only by admins. {placeholders} are noted.
   /** An admin's role in the account menu, read by screen readers in place of the short badge. */
   adminRole: string;
@@ -418,6 +441,8 @@ export interface CheramiConfig {
    * storage (an R2 bucket bound as IMAGES on Cloudflare); the board refuses to start without it.
    */
   images?: boolean;
+  /** Allow app-launched feedback drafts to offer private app details. Defaults to false. */
+  appDetails?: boolean;
   /**
    * Who can comment on posts: `"signed-in"` (anyone signed in), `"authors"` (the post's author and
    * the admins) or `"admins"` (official replies). Defaults to false: no comments anywhere.
@@ -451,6 +476,8 @@ export interface PublicConfig {
   signIn: { appName: string; url: string; origin: string; auto?: true } | null;
   /** Whether the new-post sheet offers image uploads. */
   images: boolean;
+  /** Display only; the server always enforces access. Present only when enabled. */
+  appDetails?: true;
   /** Who can comment. There only when comments are on, so a board without them gets the same page as before. */
   comments?: Exclude<CommentsSetting, false>;
   labels: Labels;

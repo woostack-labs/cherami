@@ -40,7 +40,10 @@ import {
   type PostStateRow,
 } from "../d1";
 import { IMAGES_PER_POST } from "../images";
-import { queryWords, type ModerationEvent, type PostDetail, type PostPage } from "../posts";
+import { queryWords, type ModerationEvent, type PostDetail, type PostInput, type PostPage } from "../posts";
+import type { AppDetail } from "../../host/app-details";
+import { APP_DETAILS_TTL } from "../app-details";
+import { postgresAppDetails } from "./app-details";
 
 type Row = Record<string, unknown>;
 interface Result {
@@ -95,6 +98,49 @@ export function postgresDatabase(pool: PostgresPool): Database {
     } finally {
       client.release(broken);
     }
+  }
+
+  async function createPost(authorId: number, input: PostInput, now: number, fields?: AppDetail[]) {
+    const images = input.images ?? [];
+    if (images.length > IMAGES_PER_POST) throw new InvalidImages();
+    // The post, its images and its author's vote are written together or not at all.
+    const id = await transaction(async (db) => {
+      const [inserted] = await query<{ id: number }>(
+        db,
+        "INSERT INTO posts (title, details, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
+        [input.title, input.details, authorId, now, now],
+      );
+      if (!inserted) throw new Error("post insert returned no row");
+      if (images.length) {
+        // The row locks make this take turns with a prune claiming the same images.
+        const attached = await query(
+          db,
+          `UPDATE post_images SET post_id = ?, position = array_position(?::text[], id) - 1
+           WHERE id = ANY(?::text[]) AND uploader_id = ? AND post_id IS NULL AND claimed_at IS NULL AND created_at > ?
+           RETURNING id`,
+          [inserted.id, images, images, authorId, now - IMAGE_UPLOAD_TTL],
+        );
+        if (attached.length !== images.length) throw new InvalidImages();
+      }
+      if (fields) {
+        if (!fields.length) throw new Error("missing app details");
+        const insertedDetails = await query(
+          db,
+          "INSERT INTO post_app_details (post_id, expires_at, fields) VALUES (?, ?, ?) RETURNING post_id",
+          [inserted.id, now + APP_DETAILS_TTL, JSON.stringify(fields)],
+        );
+        if (!insertedDetails.length) throw new Error("app details insert returned no row");
+      }
+      await query(db, "INSERT INTO votes (post_id, user_id, created_at) VALUES (?, ?, ?)", [
+        inserted.id,
+        authorId,
+        now,
+      ]);
+      return inserted.id;
+    });
+    const post = await getPost(pool, id, authorId, false);
+    if (!post) throw new Error("new post not found");
+    return post;
   }
 
   return {
@@ -171,39 +217,8 @@ export function postgresDatabase(pool: PostgresPool): Database {
       return row.id;
     },
 
-    async createPost(authorId, input, now) {
-      const images = input.images ?? [];
-      if (images.length > IMAGES_PER_POST) throw new InvalidImages();
-      // The post, its images and its author's vote are written together or not at all.
-      const id = await transaction(async (db) => {
-        const [inserted] = await query<{ id: number }>(
-          db,
-          "INSERT INTO posts (title, details, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
-          [input.title, input.details, authorId, now, now],
-        );
-        if (!inserted) throw new Error("post insert returned no row");
-        if (images.length) {
-          // The row locks make this take turns with a prune claiming the same images.
-          const attached = await query(
-            db,
-            `UPDATE post_images SET post_id = ?, position = array_position(?::text[], id) - 1
-             WHERE id = ANY(?::text[]) AND uploader_id = ? AND post_id IS NULL AND claimed_at IS NULL AND created_at > ?
-             RETURNING id`,
-            [inserted.id, images, images, authorId, now - IMAGE_UPLOAD_TTL],
-          );
-          if (attached.length !== images.length) throw new InvalidImages();
-        }
-        await query(db, "INSERT INTO votes (post_id, user_id, created_at) VALUES (?, ?, ?)", [
-          inserted.id,
-          authorId,
-          now,
-        ]);
-        return inserted.id;
-      });
-      const post = await getPost(pool, id, authorId, false);
-      if (!post) throw new Error("new post not found");
-      return post;
-    },
+    createPost: (authorId, input, now) => createPost(authorId, input, now),
+    appDetails: postgresAppDetails(pool, transaction, createPost),
 
     async setVote(postId, userId, voted, now) {
       if (!(await first("SELECT 1 FROM posts WHERE id = ? AND NOT hidden", [postId]))) return null;

@@ -227,7 +227,15 @@ const hasFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types.include
  * The New post sheet's Images field: "Add images", a strip of square previews with remove (×)
  * and Retry, upload progress, and every refusal in an alert list. Files dropped on it are added.
  */
-export function ImageField({ uploads, onChange }: { uploads: ImageUploads; onChange: () => void }) {
+export function ImageField({
+  uploads,
+  onChange,
+  compact = false,
+}: {
+  uploads: ImageUploads;
+  onChange: () => void;
+  compact?: boolean;
+}) {
   const { labels } = useConfig();
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLFieldSetElement>(null);
@@ -334,7 +342,7 @@ export function ImageField({ uploads, onChange }: { uploads: ImageUploads; onCha
             data-ca="image-add"
             onClick={() => input.current?.click()}
           >
-            <Plus />
+            {compact ? null : <Plus />}
             {labels.addImages}
           </button>
         )}
@@ -354,45 +362,65 @@ export function ImageField({ uploads, onChange }: { uploads: ImageUploads; onCha
         />
       </div>
       <ul data-ca="image-picks" aria-label={labels.imagesLabel}>
-        {picks.map((pick) => (
-          <li key={pick.key} data-key={pick.key}>
-            <div data-ca="image-pick" data-state={pick.state}>
-              <img src={pick.url} alt="" />
-              {pick.state === "uploading" ? (
-                <progress
-                  className="ca-pick-progress"
-                  value={pick.progress}
-                  max={100}
-                  aria-label={fill(labels.imageUploading, { percent: pick.progress })}
-                />
-              ) : null}
-              {pick.state === "failed" ? (
-                <button
-                  type="button"
-                  className="ca-pick-retry"
-                  aria-label={fill(labels.retryUploadFor, { name: pick.name })}
-                  onClick={() => {
-                    // Retry goes away as the upload restarts; focus moves to this image's ×.
-                    focusNext.current = `[data-key="${pick.key}"] .ca-pick-remove`;
-                    uploads.retry(pick.key);
-                    onChange();
-                  }}
-                >
-                  <Retry />
-                  {labels.retryUpload}
-                </button>
-              ) : null}
+        {picks.map((pick) => {
+          const retry =
+            pick.state === "failed" ? (
               <button
                 type="button"
-                className="ca-pick-remove"
-                aria-label={fill(labels.removeImage, { name: pick.name })}
-                onClick={() => remove(pick.key)}
+                className="ca-pick-retry"
+                aria-label={fill(labels.retryUploadFor, { name: pick.name })}
+                onClick={() => {
+                  // Retry goes away as the upload restarts; focus moves to this image's ×.
+                  focusNext.current = `[data-key="${pick.key}"] .ca-pick-remove`;
+                  uploads.retry(pick.key);
+                  onChange();
+                }}
               >
-                <Close />
+                <Retry />
+                {labels.retryUpload}
               </button>
-            </div>
-          </li>
-        ))}
+            ) : null;
+          const removeButton = (
+            <button
+              type="button"
+              className="ca-pick-remove"
+              aria-label={fill(labels.removeImage, { name: pick.name })}
+              onClick={() => remove(pick.key)}
+            >
+              <Close />
+            </button>
+          );
+          return (
+            <li key={pick.key} data-key={pick.key} data-compact={compact || undefined}>
+              <div data-ca="image-pick" data-state={pick.state}>
+                <img src={pick.url} alt="" />
+                {pick.state === "uploading" ? (
+                  <progress
+                    className="ca-pick-progress"
+                    value={pick.progress}
+                    max={100}
+                    aria-label={fill(labels.imageUploading, { percent: pick.progress })}
+                  />
+                ) : null}
+                {compact ? null : (
+                  <>
+                    {retry}
+                    {removeButton}
+                  </>
+                )}
+              </div>
+              {compact ? (
+                <>
+                  <span className="ca-draft-image-name">
+                    {pick.name}
+                    {retry}
+                  </span>
+                  {removeButton}
+                </>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
       <p className="ca-image-hint" id="ca-post-images-hint">
         {hint}

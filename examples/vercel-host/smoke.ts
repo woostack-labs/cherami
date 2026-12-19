@@ -44,7 +44,8 @@ import {
 // libSQL's server, sqld 0.24.33, pinned by digest.
 const SQLD =
   "ghcr.io/tursodatabase/libsql-server@sha256:6dd3eb276d9d3604e4a48ac4a999a2e267814732d57d7e94c04ba71482333a67";
-const LOCAL = "http://localhost:8792";
+const PORT = Number(process.env.CHERAMI_SMOKE_PORT ?? 8792);
+const LOCAL = `http://localhost:${PORT}`;
 
 const { values } = parseArgs({ options: { url: { type: "string" } } });
 const remote = values.url?.replace(/\/+$/, "");
@@ -92,7 +93,7 @@ const secret = () => readFileSync(join(here, ".keys/secret"), "utf8").trim();
  */
 async function serveOutput(databaseUrl: string, extraEnv: NodeJS.ProcessEnv = {}, ready = "/brand/theme.css") {
   let log = "";
-  const server = spawn(process.execPath, ["serve-output.ts", "8792"], {
+  const server = spawn(process.execPath, ["serve-output.ts", String(PORT)], {
     cwd: here,
     env: { ...process.env, DATABASE_URL: databaseUrl, CHERAMI_SECRET: secret(), ...extraEnv },
     stdio: ["ignore", "pipe", "pipe"],
@@ -169,12 +170,12 @@ async function checkAutoSignInAt(boardUrl: string, post: { id: number; title: st
     on,
   });
   // A launch link from Lantern's server (createLaunchUrl), as a native app's in-app browser opens it.
-  const { createLaunchUrl, mintHandoffToken } = await import("cherami/host");
+  const { createFeedbackDraftLaunch, createLaunchUrl, mintHandoffToken } = await import("cherami/host");
   await checkLaunch(check, {
     upstream: LOCAL,
     boardUrl,
     secret: secret(),
-    host: { createLaunchUrl, mintHandoffToken },
+    host: { createFeedbackDraftLaunch, createLaunchUrl, mintHandoffToken },
     lanternOrigin: LANTERN,
     lantern: await lanternSignIn(boardUrl),
     deepLink: `${parseUrl(boardUrl).basePath}/posts/${post.id}?ref=app`,
@@ -535,7 +536,11 @@ try {
           writeFileSync(join(here, dir, basePath, `brand/fixture.${type}`), type);
       }
       await clearRateLimits(database);
-      const output = await serveOutput(database, { BOARD_URL: boardUrl }, `${basePath}/brand/theme.css`);
+      const output = await serveOutput(
+        database,
+        { BOARD_URL: boardUrl, APP_DETAILS_DEMO: "on" },
+        `${basePath}/brand/theme.css`,
+      );
       const post = await checkBoard(boardUrl, LOCAL, output);
       await output.stop();
       // The same build with automatic sign-in on: the function reads its config when it starts.
