@@ -255,6 +255,25 @@ describe("OIDC web sign-in", () => {
     expect(fetches).toEqual([issuer]);
   });
 
+  it("preserves legacy database error handling when checking the storage fence", async () => {
+    const input = await storage();
+    const error = new Error("database connection refused");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const database = {
+        ...input.database,
+        oidc: { ...input.database.oidc!, binding: async () => Promise.reject(error) },
+      };
+      const legacy = createHandler({ url: appUrl, name: "Legacy" }, { ...input, database });
+      const response = await send(legacy, `${appUrl}/api/posts`);
+      expect(response.status).toBe(500);
+      expect(await response.text()).toBe("Internal Server Error");
+      expect(log).toHaveBeenCalledWith(error);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("refuses a non-fresh store, wrong environment, old schema, missing secret or missing adapter capability", async () => {
     const input = await storage();
     const { oidc: _remove, ...withoutOidc } = input.database;

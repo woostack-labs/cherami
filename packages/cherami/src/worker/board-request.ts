@@ -42,6 +42,14 @@ export function boardMiddleware(app: Hono<AppEnv>) {
   app.use(async (c, next) => {
     const { board } = c.env;
     c.set("board", board);
+    if (!board.oidc) {
+      // Let the existing route error handler report legacy storage failures (such as a refused
+      // Postgres TLS connection), while refusing legacy access to a bound OIDC store.
+      const binding = await board.db.oidc?.binding();
+      if (binding != null && binding !== LEGACY_STORE) {
+        return c.json({ error: "board_storage_unavailable" }, 503, noStore);
+      }
+    }
     // Pages and assets don't need to know who is asking; only the API does.
     if (
       !c.req.path.startsWith("/api/") ||
@@ -100,17 +108,14 @@ export function boardFetch(app: Hono<AppEnv>, boardConfig?: BoardConfig) {
         return new Response(null, { status: 404, headers: noStore });
       const routed = underBasePath(request, basePath);
       if (routed instanceof Response) return routed;
-      const unavailable = () =>
-        Response.json({ error: "board_storage_unavailable" }, { status: 503, headers: noStore });
-      try {
-        if (board.oidc) {
+      if (board.oidc) {
+        const unavailable = () =>
+          Response.json({ error: "board_storage_unavailable" }, { status: 503, headers: noStore });
+        try {
           if (!(await board.oidc.storage.bindFresh(board.oidc.binding))) return unavailable();
-        } else {
-          const current = await board.db.oidc?.binding();
-          if (current != null && current !== LEGACY_STORE) return unavailable();
+        } catch {
+          return unavailable();
         }
-      } catch {
-        return unavailable();
       }
       return withBasePath(await app.fetch(routed, { ...platform, board }), basePath);
     },
