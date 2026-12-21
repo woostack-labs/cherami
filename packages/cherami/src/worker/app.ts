@@ -5,7 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import { SORTS, STATUSES, type BoardConfig, type Sort, type Status } from "../config/types";
 import { denied, limited, noStore, readAtMost, readJson, type AppEnv } from "./app-request";
 import { STORAGE_FIX, workerInputs, type Adapters, type Env } from "./board";
-import { boardFetch, boardMiddleware } from "./board-request";
+import { boardFetch, boardMiddleware, boardStorageAllowed } from "./board-request";
 import { InvalidCursor, type CommentRecord, type TimelineEventRecord } from "./database";
 import { feedbackDraftRoutes, privatePath, PRIVATE_NO_STORE, pruneAppDetails } from "./feedback-drafts";
 import { renderShell } from "./html";
@@ -228,10 +228,12 @@ export function boardRoutes(boardConfig?: BoardConfig) {
   // Health for `cherami check` and uptime monitors. Check the ordinary tables as before, and
   // probe the private schema without reading its rows only when the board enables app details.
   app.get("/api/health", async (c) => {
-    const { db, config } = c.get("board");
+    const board = c.get("board");
+    const { db, config } = board;
     const now = Date.now();
     let checkingPrivateSchema = false;
     try {
+      if (!(await boardStorageAllowed(board))) return c.json({ error: "board_storage_unavailable" }, 503, noStore);
       await db.listPosts({
         sort: "trending",
         status: null,

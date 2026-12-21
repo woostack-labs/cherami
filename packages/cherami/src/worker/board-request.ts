@@ -38,23 +38,27 @@ function withBasePath(response: Response, basePath: string): Response {
   return moved;
 }
 
+export async function boardStorageAllowed(board: Board): Promise<boolean> {
+  if (board.oidc) return board.oidc.storage.bindFresh(board.oidc.binding);
+  const binding = await board.db.oidc?.binding();
+  return binding == null || binding === LEGACY_STORE;
+}
+
 export function boardMiddleware(app: Hono<AppEnv>) {
   app.use(async (c, next) => {
     const { board } = c.env;
     c.set("board", board);
-    if (!board.oidc) {
-      // Let the existing route error handler report legacy storage failures (such as a refused
-      // Postgres TLS connection), while refusing legacy access to a bound OIDC store.
-      const binding = await board.db.oidc?.binding();
-      if (binding != null && binding !== LEGACY_STORE) {
+    const path = c.req.path;
+    const api = path.startsWith("/api/");
+    // The shell and assets don't touch board data. Health checks the fence inside its own
+    // error handler, and neither health nor MCP should look up browser sessions.
+    if (path !== "/api/health" && (api || (path === "/mcp" && board.config.mcp))) {
+      const allowed = boardStorageAllowed(board);
+      if (!(await (board.oidc ? allowed.catch(() => false) : allowed))) {
         return c.json({ error: "board_storage_unavailable" }, 503, noStore);
       }
     }
-    // Pages and assets don't need to know who is asking; only the API does.
-    if (
-      !c.req.path.startsWith("/api/") ||
-      (board.oidc && (c.req.path === OIDC_START || c.req.path === OIDC_CALLBACK))
-    ) {
+    if (!api || path === "/api/health" || (board.oidc && (path === OIDC_START || path === OIDC_CALLBACK))) {
       c.set("viewer", { kind: "anonymous" });
       return next();
     }
@@ -108,15 +112,6 @@ export function boardFetch(app: Hono<AppEnv>, boardConfig?: BoardConfig) {
         return new Response(null, { status: 404, headers: noStore });
       const routed = underBasePath(request, basePath);
       if (routed instanceof Response) return routed;
-      if (board.oidc) {
-        const unavailable = () =>
-          Response.json({ error: "board_storage_unavailable" }, { status: 503, headers: noStore });
-        try {
-          if (!(await board.oidc.storage.bindFresh(board.oidc.binding))) return unavailable();
-        } catch {
-          return unavailable();
-        }
-      }
       return withBasePath(await app.fetch(routed, { ...platform, board }), basePath);
     },
   };

@@ -86,7 +86,12 @@ interface Setup {
 async function run(setup: Setup = {}) {
   const url = setup.url ?? "https://feedback.lantern.example";
   const { client, db } = await database(setup.migrated ?? true);
-  const board = createHandler(setup.config ?? boardConfig(url), { database: db, assets, secret: SECRET });
+  const board = createHandler(setup.config ?? boardConfig(url), {
+    database: db,
+    assets,
+    secret: SECRET,
+    env: { BOARD_OIDC_SECRET: "local-fixture-secret" },
+  });
   // With the Date header a server adds.
   const handler: Handler = async (request) => {
     const response = await board(request);
@@ -136,6 +141,51 @@ describe("cherami check", () => {
       expect(await count(client, "SELECT COUNT(*) FROM votes")).toBe(0);
       expect(await count(client, "SELECT COUNT(*) FROM moderation_events")).toBe(0);
       expect(await count(client, "SELECT COUNT(*) FROM sessions")).toBe(0);
+    });
+  }
+
+  for (const url of ["https://standalone.example.test", "https://standalone.example.test/ideas"]) {
+    it(`checks board and database without attempting OIDC sign-in at ${url}`, async () => {
+      const config: CheramiConfig = {
+        url,
+        name: "Reading Room",
+        oidc: {
+          mode: "standalone",
+          freshBoard: true,
+          environment: "test",
+          issuer: "https://issuer.example.test",
+          clientId: "reading-web",
+          clientSecretEnv: "BOARD_OIDC_SECRET",
+          approvedSubjects: ["reader-001"],
+        },
+      };
+      const calls: string[] = [];
+      const { steps, client } = await run({
+        url,
+        config,
+        board: (handler) => (request) => {
+          calls.push(`${request.method} ${request.url}`);
+          return handler(request);
+        },
+      });
+      expect(calls).toEqual([`GET ${url}/`, `GET ${url}/api/health`]);
+      expect(failures(steps)).toEqual([]);
+      expect(steps.filter((step) => step.status === "pass").map((step) => step.title)).toEqual([
+        `The board answers at ${url}`,
+        "Its url setting is this address",
+        "Its database is migrated",
+        "Sign-in is configured",
+      ]);
+      expect(steps.at(-1)).toMatchObject({
+        status: "skip",
+        title: "Provider sign-in",
+        detail: expect.stringContaining("not verified; sign in from the board in a browser"),
+      });
+      expect(await count(client, "SELECT COUNT(*) FROM users")).toBe(0);
+      expect(await count(client, "SELECT COUNT(*) FROM oidc_transactions")).toBe(0);
+
+      const unmigrated = await run({ url, config, migrated: false });
+      expect(failures(unmigrated.steps)).toEqual([PROBLEMS.storageBinding.problem]);
     });
   }
 

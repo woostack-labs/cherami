@@ -514,7 +514,14 @@ export function AuthProvider(props: {
         setPrompt(intent ? { reason, intent } : { reason });
       },
       signOut: async (options) => {
-        if (config.appDetails) {
+        if (config.signIn?.method === "oidc") {
+          try {
+            await requestSignOut(true);
+          } catch {
+            toast("Couldn’t sign out of this board. Try again.");
+            return;
+          }
+        } else if (config.appDetails) {
           invalidatePrivate();
           exchangeId.current += 1;
           pendingAttempt.current = null;

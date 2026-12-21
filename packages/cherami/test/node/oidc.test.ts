@@ -255,16 +255,38 @@ describe("OIDC web sign-in", () => {
     expect(fetches).toEqual([issuer]);
   });
 
-  it("preserves legacy database error handling when checking the storage fence", async () => {
+  it("serves the shell and assets without storage and keeps legacy health errors structured", async () => {
     const input = await storage();
     const error = new Error("database connection refused");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const database = {
-        ...input.database,
-        oidc: { ...input.database.oidc!, binding: async () => Promise.reject(error) },
+      const unavailable = async () => {
+        throw error;
       };
-      const legacy = createHandler({ url: appUrl, name: "Legacy" }, { ...input, database });
+      const binding = vi.fn<typeof unavailable>(unavailable);
+      const bindFresh = vi.fn<typeof unavailable>(unavailable);
+      const database = { ...input.database, oidc: { ...input.database.oidc!, binding, bindFresh } };
+      const fixtureAssets = {
+        fetch: async (request: Request) =>
+          new URL(request.url).pathname === "/app.js"
+            ? new Response("// asset", { headers: { "content-type": "text/javascript" } })
+            : new Response("<html><head></head><body></body></html>", { headers: { "content-type": "text/html" } }),
+      };
+      const legacy = createHandler({ url: appUrl, name: "Legacy" }, { ...input, database, assets: fixtureAssets });
+      const modern = createHandler(app, { ...input, database, assets: fixtureAssets });
+      for (const handler of [legacy, modern]) {
+        const shell = await send(handler, `${appUrl}/`);
+        expect(shell.status).toBe(200);
+        expect(await shell.text()).toContain('id="cherami-config"');
+        const asset = await send(handler, `${appUrl}/app.js`);
+        expect(asset.status).toBe(200);
+        expect(await asset.text()).toBe("// asset");
+      }
+      expect(binding).not.toHaveBeenCalled();
+      expect(bindFresh).not.toHaveBeenCalled();
+      const health = await send(legacy, `${appUrl}/api/health`, "cherami_session=unused");
+      expect(health.status).toBe(503);
+      expect(await health.json()).toEqual({ error: "database_unavailable" });
       const response = await send(legacy, `${appUrl}/api/posts`);
       expect(response.status).toBe(500);
       expect(await response.text()).toBe("Internal Server Error");
@@ -287,7 +309,13 @@ describe("OIDC web sign-in", () => {
     expect((await send(modern, "https://other-board.example.test/feedback/api/session")).status).toBe(404);
     expect(await input.database.oidc!.binding()).toBeNull();
     expect((await send(modern, `${appUrl}/api/session`)).status).toBe(200);
-    expect((await send(legacy, `${appUrl}/api/session`)).status).toBe(503);
+    const listPosts = vi.spyOn(input.database, "listPosts");
+    for (const path of ["/api/session", "/api/posts", "/api/health", "/mcp"]) {
+      const refused = await send(legacy, `${appUrl}${path}`);
+      expect(refused.status).toBe(503);
+      expect(await refused.json()).toEqual({ error: "board_storage_unavailable" });
+    }
+    expect(listPosts).not.toHaveBeenCalled();
     const wrong = createHandler({ ...app, oidc: { ...app.oidc!, environment: "another" } }, input);
     expect((await send(wrong, `${appUrl}/api/session`)).status).toBe(503);
     const oldSchema = await storage(false);

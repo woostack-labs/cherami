@@ -132,7 +132,10 @@ export async function createDraftPost(
   if (!Number.isSafeInteger(result.post?.id)) throw new Error("post not confirmed");
   return result.post;
 }
-export const signOut = () => send<{ viewer: null }>("DELETE", "/api/session");
+export async function signOut(confirm = false) {
+  const result = await send<{ viewer: null } | null>("DELETE", "/api/session", undefined, confirm);
+  if (confirm && result?.viewer !== null) throw new Error("board sign-out not confirmed");
+}
 export const createPost = async (input: { title: string; details: string; images?: string[] }) =>
   (await send<{ post: PostDetail }>("POST", "/api/posts", input)).post;
 
