@@ -60,14 +60,13 @@ const USAGE = `Usage:
       DATABASE_AUTH_TOKEN, and a Postgres server's CA certificate (PEM) from DATABASE_CA_CERT. Workers
       hosts use wrangler d1 migrations apply instead.
   cherami check <board url> [--secret <secret>] [--issuer <issuer>] [--config cherami.config.ts]
-      Tests a live board and its app's sign-in route, and names the problem: the board answers at
-      its address and its url setting matches it, its database is migrated, and the sign-in route
-      sends someone signed out to sign in, refuses a return_to off the board and, with
-      host.autoSignIn on, answers prompt=none with login_required. With the shared secret (--secret,
-      or CHERAMI_SECRET from the environment or .dev.vars) it also signs a test user, cherami-check,
-      in and out with a sign-in token and a launch token. It never posts or votes, and never prints
-      the secret. Run in the board's folder, it reads host.jwksUrl and host.issuer from its config.
-      Exit code 0 when everything passes, 1 on any failure.`;
+      Checks the board's address and database. For OpenID Connect, it does not contact the
+      provider or verify sign-in. Open the board in a browser, sign in, and check the board and account.
+      Legacy signed-handoff boards only: checks the app's sign-in route, return URL and, with
+      host.autoSignIn on, prompt=none. The --secret option (or CHERAMI_SECRET from the environment
+      or .dev.vars) also tests sign-in and launch tokens with a throwaway user. It never posts or
+      votes, and never prints the secret. The --issuer and --config options supply legacy host settings.
+      Exit code 0 when every check passes or is skipped, 1 on any failure.`;
 
 // The installed package's package.json: dist/lib/cli.js in a release, src/cli/index.ts in the workspace.
 const version = () => (JSON.parse(readFileSync(packageFile("../package.json"), "utf8")) as { version: string }).version;

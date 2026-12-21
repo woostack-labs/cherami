@@ -1,0 +1,290 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* See LICENSE for the additional term under section 7(b). */
+body {
+  margin: 0;
+}
+
+.setup-shell {
+  --setup-gutter: var(--ca-space-8);
+
+  min-height: 100dvh;
+  color: var(--ca-color-text);
+  background: var(--ca-color-canvas);
+  font-size: var(--ca-font-size-md);
+  line-height: var(--ca-line-height-body);
+  font-family: var(--ca-font-body);
+}
+
+.setup-shell *,
+.setup-shell *::before,
+.setup-shell *::after {
+  box-sizing: border-box;
+}
+
+.setup-shell :is(h1, h2, p, dl, dd, fieldset) {
+  min-inline-size: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.setup-shell :is(h1, h2) {
+  font-family: var(--ca-font-heading);
+  font-weight: var(--ca-font-weight-heading);
+  line-height: var(--ca-line-height-tight);
+  letter-spacing: var(--ca-letter-spacing-heading);
+}
+
+.setup-shell h1 {
+  font-size: var(--ca-font-size-heading);
+  text-wrap: balance;
+}
+
+.setup-shell h1:focus {
+  outline: none;
+}
+
+.setup-shell h2 {
+  font-size: var(--ca-font-size-lg);
+}
+
+.setup-mast {
+  background: var(--ca-color-surface);
+  border-block-end: var(--ca-border-width) solid var(--ca-color-border);
+}
+
+.setup-mast > div,
+.setup-view,
+.setup-actions {
+  max-inline-size: var(--ca-content-width);
+  margin-inline: auto;
+  padding-inline: var(--setup-gutter);
+}
+
+.setup-mast > div {
+  min-block-size: var(--ca-size-header);
+  padding-block: var(--ca-space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ca-space-1) var(--ca-space-2);
+}
+
+.setup-mast span,
+.setup-shell .setup-small,
+.setup-mode small,
+.setup-pairs dt {
+  font-size: var(--ca-font-size-sm);
+  color: var(--ca-color-text-muted);
+}
+
+.setup-view {
+  padding-block: var(--ca-space-10) var(--ca-space-5);
+}
+
+.setup-view .setup-lead {
+  margin-block: var(--ca-space-3) var(--ca-space-4);
+  max-width: 59ch;
+}
+
+.setup-view .setup-small {
+  max-width: 63ch;
+}
+
+.setup-view section {
+  margin-block-start: var(--ca-space-4);
+}
+
+.setup-view h2 + p {
+  margin-block-start: var(--ca-space-1);
+}
+
+.setup-mode {
+  border: 0;
+  padding: 0;
+}
+
+.setup-mode legend {
+  padding: 0;
+  margin-block-end: var(--ca-space-1);
+  font-size: var(--ca-font-size-sm);
+  font-weight: var(--ca-font-weight-strong);
+}
+
+.setup-rows {
+  background: var(--ca-color-surface);
+  border: var(--ca-border-width) solid var(--ca-color-border);
+  border-radius: var(--ca-radius-sm);
+}
+
+.setup-rows > :not(:first-child) {
+  border-block-start: var(--ca-border-width) solid var(--ca-color-border);
+}
+
+.setup-mode label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ca-space-2);
+  padding: var(--ca-space-3);
+  cursor: pointer;
+}
+
+.setup-mode label:has(:checked) {
+  background: var(--ca-color-accent-soft);
+}
+
+.setup-mode label:first-child {
+  border-start-start-radius: var(--ca-radius-sm);
+  border-start-end-radius: var(--ca-radius-sm);
+}
+
+.setup-mode label:last-child {
+  border-end-start-radius: var(--ca-radius-sm);
+  border-end-end-radius: var(--ca-radius-sm);
+}
+
+.setup-mode input {
+  flex: none;
+  margin: var(--ca-space-1) 0 0;
+  inline-size: var(--ca-size-icon);
+  block-size: var(--ca-size-icon);
+  accent-color: var(--ca-color-accent);
+}
+
+.setup-mode small {
+  display: block;
+}
+
+.setup-shell .setup-pairs {
+  margin-block: var(--ca-space-3);
+}
+
+.setup-pairs > div {
+  display: grid;
+  grid-template-columns: minmax(0, calc(9 * var(--ca-font-size-md))) minmax(0, 1fr);
+  gap: var(--ca-space-1) var(--ca-space-2);
+  padding: var(--ca-space-2) var(--ca-space-3);
+}
+
+.setup-pairs dd {
+  font-weight: var(--ca-font-weight-strong);
+  font-size: var(--ca-font-size-sm);
+}
+
+.setup-pairs code {
+  font-size: var(--ca-font-size-xs);
+  line-height: var(--ca-line-height-body);
+  font-family: var(--ca-font-code);
+  overflow-wrap: anywhere;
+}
+
+.setup-dock {
+  max-inline-size: var(--ca-content-width);
+  margin-inline: auto;
+  padding-inline: var(--setup-gutter);
+  padding-block-end: var(--ca-space-6);
+}
+
+.setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ca-space-1) var(--ca-space-2);
+  padding: var(--ca-space-3) 0 0;
+  border-block-start: var(--ca-border-width) solid var(--ca-color-border);
+}
+
+.setup-button {
+  max-inline-size: 100%;
+  min-block-size: var(--ca-size-target);
+  padding: var(--ca-space-1) var(--ca-space-3);
+  border: var(--ca-border-width) solid transparent;
+  border-radius: var(--ca-radius-sm);
+  font-weight: var(--ca-font-weight-strong);
+  font-size: var(--ca-font-size-sm);
+  line-height: var(--ca-line-height-tight);
+  font-family: var(--ca-font-body);
+  color: inherit;
+  background: transparent;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.setup-button[data-primary] {
+  border-color: var(--ca-button-primary-surface);
+  color: var(--ca-button-primary-text);
+  background: var(--ca-button-primary-surface);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .setup-button:not([data-primary]):hover {
+    background: var(--ca-color-surface-hover);
+  }
+
+  .setup-button[data-primary]:hover {
+    opacity: 0.92;
+  }
+}
+
+.setup-shell :is(input, button, main, a):focus-visible {
+  outline: var(--ca-space-1) solid var(--ca-color-accent);
+  outline-offset: var(--ca-border-width);
+}
+
+.setup-shell .setup-view:focus-visible {
+  outline-offset: calc(-1 * var(--ca-space-1));
+}
+
+@media (max-width: 36em) {
+  .setup-shell {
+    --setup-gutter: var(--ca-space-4);
+  }
+
+  .setup-view {
+    padding-block-start: var(--ca-space-5);
+  }
+
+  .setup-shell h1 {
+    font-size: var(--ca-font-size-xl);
+  }
+
+  .setup-pairs > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* stylelint-disable-next-line unit-disallowed-list -- Match the short viewport, including text zoom. */
+@media (max-width: 38em) and (max-height: 45em) {
+  .setup-shell {
+    /* stylelint-disable-next-line unit-disallowed-list -- Keep the action bar above visible browser chrome. */
+    block-size: 100dvh;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .setup-mast > div {
+    min-block-size: var(--ca-size-target);
+  }
+
+  .setup-view {
+    inline-size: 100%;
+    min-block-size: 0;
+    padding-block-start: var(--ca-space-4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding: var(--ca-space-2);
+  }
+
+  .setup-dock {
+    inline-size: 100%;
+    padding-block: var(--ca-space-2)
+      calc(var(--ca-space-2) + env(safe-area-inset-bottom, calc(0 * var(--ca-space-unit))));
+    background: var(--ca-color-surface);
+    border-block-start: var(--ca-border-width) solid var(--ca-color-border);
+  }
+
+  .setup-actions {
+    padding-block-start: 0;
+    border-block-start: 0;
+  }
+}

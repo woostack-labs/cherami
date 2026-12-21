@@ -99,6 +99,9 @@ export function feedbackDraftRoutes(app: Hono<AppEnv>) {
       return c.json({ error: "invalid_registration" }, 401);
     const limitedUser = await limited(c, "draftUser", await sha256(`${draft.boardUrl} ${draft.subject}`));
     if (limitedUser) return limitedUser;
+    if (board.db.oidc && !(await board.db.oidc.claimLegacy())) {
+      return c.json({ error: "app_details_unavailable" }, 503);
+    }
     await details.check();
     await pruneAppDetails(board, Date.now());
     if (draft.expiresAt <= Date.now() || !(await details.stage({ ...draft, fields }))) {

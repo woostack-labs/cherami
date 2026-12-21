@@ -7,6 +7,7 @@ import { APP_DETAILS_METHODS, type AppDetailsRecords } from "./app-details";
 import { d1Database } from "./d1";
 import type { Database } from "./database";
 import { jwtAuth } from "./handoff";
+import { boardOidc, type BoardOidc } from "./oidc";
 import { r2Storage, type FileStorage } from "./storage";
 import { loadWebhooks, type WebhookTarget } from "./webhooks";
 
@@ -60,6 +61,7 @@ export interface Board {
   db: Database;
   /** Null when the board has no host sign-in (read-only). */
   auth: AuthAdapter | null;
+  oidc: BoardOidc | null;
   assets: Assets;
   /** Null when the board has no file storage; then `db` lists and serves no images. */
   storage: FileStorage | null;
@@ -111,7 +113,11 @@ export function checkInputs(
   config: BoardConfig,
   inputs: BoardInputs,
   storageFix: string = STORAGE_FIX.handler,
-): { auth: AuthAdapter | null; webhooks: WebhookTarget[] } {
+): { auth: AuthAdapter | null; oidc: BoardOidc | null; webhooks: WebhookTarget[] } {
+  if (config.oidc && inputs.auth !== undefined) {
+    throw new Error("cherami: OIDC cannot be combined with a legacy auth adapter");
+  }
+  const oidc = boardOidc(config, inputs.database.oidc, inputs.env);
   // Sign-in is checked first, so a board missing both its keys and its storage names the keys.
   const auth = inputs.auth === undefined ? defaultAuth(config, inputs.secret) : inputs.auth;
   if (config.images && !inputs.storage) {
@@ -138,7 +144,7 @@ export function checkInputs(
       throw new Error("cherami: `appDetails` is on, but the database adapter does not support private app details.");
     }
   }
-  return { auth, webhooks: loadWebhooks(config, inputs.env) };
+  return { auth, oidc, webhooks: loadWebhooks(config, inputs.env) };
 }
 
 /** The database methods forwarded unchanged when images or comments are stripped below. */
@@ -152,6 +158,7 @@ const FORWARDED_DATABASE_METHODS = [
   "deleteSession",
   "countRequest",
   "pruneExpired",
+  "oidc",
 ] as const;
 
 /**
@@ -274,13 +281,14 @@ export function loadBoard(inputs: InputsFor, _request: Request, hostConfig?: Boa
   warnIgnored(config);
   const board = inputs(config);
   const { database, assets, storage = null } = board;
-  const { auth, webhooks } = checkInputs(config, board, storageFix);
+  const { auth, oidc, webhooks } = checkInputs(config, board, storageFix);
   const appDetails = config.appDetails === true;
   const withImages = storage ? database : withoutImages(database, appDetails);
   return {
     config,
     db: config.comments ? withImages : withoutComments(withImages, appDetails),
     auth,
+    oidc,
     assets,
     storage,
     webhooks,

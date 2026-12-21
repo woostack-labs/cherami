@@ -3,6 +3,7 @@
 import type { Sort, Status } from "../config/types";
 import type { AppDetailsRecords } from "./app-details";
 import type { ImageType } from "./images";
+import type { OidcStorage } from "./oidc-storage";
 import type { ModerationChange, ModerationEvent, PostDetail, PostInput, PostPage } from "./posts";
 
 /**
@@ -87,6 +88,8 @@ export interface Database {
 
   /** Private app draft storage; only used when the board enables `appDetails`. */
   appDetails?: AppDetailsRecords;
+  /** Board-store isolation and one-use sign-in transactions; required only for OIDC. */
+  oidc?: OidcStorage;
 }
 
 /**

@@ -44,6 +44,7 @@ import { queryWords, type ModerationEvent, type PostDetail, type PostInput, type
 import type { AppDetail } from "../../host/app-details";
 import { APP_DETAILS_TTL } from "../app-details";
 import { postgresAppDetails } from "./app-details";
+import { oidcStorage } from "../oidc-storage";
 
 type Row = Record<string, unknown>;
 interface Result {
@@ -79,6 +80,11 @@ export function postgresDatabase(pool: PostgresPool): Database {
     rows(await db.query(numbered(sql), values)) as T[];
   const first = async <T = Row>(sql: string, values: unknown[] = []) =>
     ((await query<T>(pool, sql, values))[0] as T | undefined) ?? null;
+  const oidc = oidcStorage(
+    first,
+    (sql, args) => query(pool, sql, args),
+    (error) => error instanceof Error && "code" in error && error.code === "42P01",
+  );
   const findComment = async (id: number) => {
     const row = await first<CommentRow>(COMMENT_SQL, [id]);
     return row ? commentRecord(row) : null;
@@ -144,6 +150,7 @@ export function postgresDatabase(pool: PostgresPool): Database {
   }
 
   return {
+    oidc,
     listPosts: (postQuery) => listPosts(pool, postQuery),
     getPost: (id, viewerId, options) => getPost(pool, id, viewerId, options?.includeHidden ?? false),
 

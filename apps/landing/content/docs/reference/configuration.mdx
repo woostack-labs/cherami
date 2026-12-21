@@ -50,11 +50,11 @@ url: "https://feedback.lantern.example", // its own host: a Custom Domain on Wor
 url: "https://lantern.example/feedback", // a path on Lantern's site: a zone route on Workers
 ```
 
-Everything follows it: the pages and their links, the prebuilt UI's files and your brand files (`/feedback/brand/theme.css`), the API (`/feedback/api/…`), `/mcp` (`/feedback/mcp`), image URLs, the session cookie and sign-in. To move the board, change `url` and its route, and nothing else. At a path, the board answers only under it: `/feedback` redirects to `/feedback/` (307, keeping the query), and nothing at the root of the host is the board's. [Serve the board on a path](/docs/guides/path/) shows the routes.
+Everything follows it: the pages and their links, the prebuilt UI's files and your brand files (`/feedback/brand/theme.css`), the API (`/feedback/api/…`), `/mcp` (`/feedback/mcp`), image URLs, the session cookie and sign-in. For a legacy board, moving the board means changing `url` and its route. An OIDC board’s database is bound to its initial URL and cannot move this way. At a path, the board answers only under it: `/feedback` redirects to `/feedback/` (307, keeping the query), and nothing at the root of the host is the board's. [Serve the board on a path](/docs/guides/path/) shows the routes.
 
 The address must be an `http(s)` URL with no query, fragment or user info. Its path, if any, is made of letters, digits, `-`, `_` and `.`: no `.` or `..` segments, no empty segments, and no other character, such as `;`, `,`, `*`, a space or a percent-escape (`;` and `,` would cut the session cookie's `Path` short, and `*` is a wildcard in a route pattern). The message names the character it refuses. A trailing slash is dropped, and the path keeps its case, so `/Feedback` is a different board from `/feedback`.
 
-The address decides three things for sign-in:
+The address decides these things for legacy signed handoffs:
 
 - **The token's audience** is the address with no trailing slash: `https://feedback.lantern.example`, or `https://lantern.example/feedback`. At the root of a host, that's the origin, the same audience as before `url`, so tokens your app already mints still work. Pass the same address to `signInHandler` as `boardUrl`.
 - **The return address** your app accepts must be on the board: exactly its origin, and the board's path or a page under it, matched by whole segments. A board at `/feedback` refuses `/other`, `/feedbackx`, `/Feedback/` and `/feedback/../other`.
@@ -149,7 +149,31 @@ The secret lives where `CHERAMI_SECRET` does: `wrangler secret put` on Cloudflar
 
 ## Sign-in
 
-`host` connects sign-in through your app. Without it the board is read-only: anyone can read it, and nobody can post or vote. [Connect sign-in](/docs/guides/sign-in/) explains what your app's server does.
+Use `oidc` for a new web board with provider sign-in, or `host` for legacy app-signed handoffs. With neither configured, the board is read-only: anyone can read it, and nobody can post or vote.
+
+### Provider sign-in for new web boards
+
+| Field                   | Type                                              | Default                   | Effect                                                                                                                                               |
+| ----------------------- | ------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oidc`                  | object                                            | none                      | Turns on OpenID Connect for an isolated, fresh board. Requires HTTPS and migration `0008_oidc.sql`. Anonymous board content and `/mcp` are disabled. |
+| `oidc.freshBoard`       | `true`                                            | required                  | Confirms the database is new and exclusive to this board environment.                                                                                |
+| `oidc.environment`      | `string`                                          | required                  | A stable name for this environment, such as `production`.                                                                                            |
+| `oidc.issuer`           | `string`                                          | required                  | Exact HTTPS issuer identifier, as published by the provider.                                                                                         |
+| `oidc.clientId`         | `string`                                          | required                  | The registered confidential client for this board and environment.                                                                                   |
+| `oidc.clientSecretEnv`  | `string`                                          | required                  | Protected server setting that holds the client secret. Never set the secret itself here.                                                             |
+| `oidc.clientAuth`       | `"client_secret_basic"` or `"client_secret_post"` | `"client_secret_basic"`   | The provider's client authentication method.                                                                                                         |
+| `oidc.endpointOrigins`  | `string[]`                                        | `[]`                      | Additional trusted HTTPS origins for this issuer's authorize, token and key endpoints.                                                               |
+| `oidc.mode`             | `"app-linked"` or `"standalone"`                  | required                  | Who sets board access rules.                                                                                                                         |
+| `oidc.appName`          | `string`                                          | required for `app-linked` | The app's display name.                                                                                                                              |
+| `oidc.eligibilityClaim` | `string`                                          | required for `app-linked` | The app-approved claim that must be `true` in the provider's signed ID token for this client.                                                        |
+| `oidc.approvedSubjects` | `string[]`                                        | required for `standalone` | Exact issuer subjects with board access.                                                                                                             |
+| `oidc.adminSubjects`    | `string[]`                                        | `[]`                      | Additional admin grants for eligible subjects.                                                                                                       |
+
+`cherami: OIDC cannot be combined with legacy sign-in or private app drafts` means the new board must leave `host` and `appDetails` unset. Don't change an existing board to use `oidc`. See [Connect sign-in](/docs/guides/sign-in/#openid-connect-for-new-web-boards) for registration, examples and the sign-in check.
+
+### Legacy app-signed handoffs
+
+`host` connects sign-in through your app. [Connect sign-in](/docs/guides/sign-in/#legacy-app-signed-handoffs) explains what your app's server does.
 
 The board checks sign-in tokens with the secret it shares with your app, `CHERAMI_SECRET`, or with your app's key pair (`host.jwksUrl`), or both. The secret is never in this file: see [CHERAMI_SECRET](#cherami_secret) below.
 

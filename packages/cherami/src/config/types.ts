@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import type { WebhookEventType } from "../host/webhook.ts";
+import type { OidcConfig } from "./oidc.ts";
 
 /** The five fixed post statuses. Hosts rename them through `labels.statuses`. */
 export const STATUSES = ["open", "planned", "in_progress", "done", "declined"] as const;
@@ -429,6 +430,8 @@ export interface CheramiConfig {
   colorScheme?: "system" | "light" | "dark";
   /** Sign-in through the host app. Without it the board is read-only. Requires `url` (or `origin`). */
   host?: HostConfig;
+  /** Provider sign-in for a fresh, isolated web board. Cannot be combined with `host`. */
+  oidc?: OidcConfig;
   /**
    * @deprecated Ignored since 0.5.0: every page shows the "Powered by Cher Ami" notice, which the
    * license requires (LICENSE, section 7(b)). The board logs a warning when it's set.
@@ -473,7 +476,7 @@ export interface PublicConfig {
    * How to sign in through the host app, or null when the board is read-only. `origin` is the
    * board's. `auto` is there, as true, only when `host.autoSignIn` is on.
    */
-  signIn: { appName: string; url: string; origin: string; auto?: true } | null;
+  signIn: { appName: string; url: string; origin: string; auto?: true; method?: "oidc" } | null;
   /** Whether the new-post sheet offers image uploads. */
   images: boolean;
   /** Display only; the server always enforces access. Present only when enabled. */
@@ -502,6 +505,8 @@ export interface BoardConfig extends PublicConfig {
    */
   url: string | null;
   host: ResolvedHost | null;
+  /** Server-only OIDC configuration. */
+  oidc?: OidcConfig;
   theme: string | null;
   customCss: string | null;
   /** Whether /mcp serves the read-only MCP server. */

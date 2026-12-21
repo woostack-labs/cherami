@@ -348,6 +348,52 @@ describe("signed in", () => {
   });
 });
 
+describe("OIDC board sign-out", () => {
+  it.each([
+    { status: 503, body: { error: "board_storage_unavailable" } },
+    { status: 200, body: { unexpected: true } },
+  ])("keeps the account when HTTP $status doesn't confirm sign-out, then allows retry", async (failure) => {
+    const oidcConfig = publicConfig(
+      resolveConfig({
+        name: "Reading Room",
+        url: "https://reading.example.test",
+        oidc: {
+          mode: "standalone",
+          freshBoard: true,
+          environment: "test",
+          issuer: "https://issuer.example.test",
+          clientId: "reading-web",
+          clientSecretEnv: "BOARD_OIDC_SECRET",
+          approvedSubjects: ["reader-001"],
+        },
+      }),
+    );
+    server.viewer = { displayName: "Jamie Lin", admin: false };
+    server.fail["DELETE /api/session"] = failure;
+    render(<App config={oidcConfig} />);
+    const signOut = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "Account: Jamie Lin" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    };
+    await signOut();
+    expect(await screen.findByText("Couldn’t sign out of this board. Try again.")).toBeTruthy();
+    expect(screen.queryByText("Signed out.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Account: Jamie Lin" })).toBeTruthy();
+    expect(server.viewer?.displayName).toBe("Jamie Lin");
+
+    await signOut();
+    expect(await screen.findByText("Signed out.")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(server.viewer).toBeNull();
+    expect(server.calls.filter((call) => call === "DELETE /api/session")).toHaveLength(2);
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+      "/api/session",
+      expect.objectContaining({ method: "DELETE", redirect: "error" }),
+    );
+    expect(assigned).toEqual([]);
+  });
+});
+
 describe("the account menu's summary", () => {
   /** Opens the account menu and returns the group its summary labels, around Sign out. */
   async function openSummary() {

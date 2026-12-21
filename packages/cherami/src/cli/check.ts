@@ -5,7 +5,8 @@
 // its public health route and the host app's sign-in route, asked as someone signed out. With the
 // shared secret it also signs a throwaway test user in and out, with a sign-in token and a launch
 // token. That user never posts, votes or moderates, and the check writes only what any sign-in
-// writes. Each problem's wording is a row in the sign-in guide's troubleshooting table.
+// writes. On OIDC boards it checks only the board and database. Each problem's wording is a row
+// in the sign-in guide's troubleshooting table.
 import { parseLocation, type BoardLocation } from "../config/location.ts";
 import type { PublicConfig } from "../config/types.ts";
 import {
@@ -66,6 +67,10 @@ export const PROBLEMS = {
   databaseUnavailable: {
     problem: "The board can't use its database",
     fix: "Check the database binding (DB in wrangler.jsonc) or DATABASE_URL and its token, and read the board's log for cherami: health check failed.",
+  },
+  storageBinding: {
+    problem: "The database isn't available for this board's sign-in mode",
+    fix: "For OIDC, apply migration 0008 and use the dedicated database for this board URL, environment, issuer and client. Don't point legacy boards at OIDC databases.",
   },
   signInOff: {
     problem: "Sign-in isn't configured on the board",
@@ -252,14 +257,20 @@ export async function checkBoard(options: CheckOptions, deps: CheckDeps = {}): P
     if (health.ok && body.status === "ok") pass(migrated);
     else if (body.error === "database_not_migrated") fail(migrated, "notMigrated");
     else if (body.error === "database_unavailable") fail(migrated, "databaseUnavailable");
+    else if (body.error === "board_storage_unavailable") fail(migrated, "storageBinding");
     else if (health.status === 404) skip(migrated, "the board is older than cherami check; upgrade it to check");
     else fail(migrated, "boardError", `/api/health answered HTTP ${health.status}`);
   } catch (error) {
     fail(migrated, "unreachable", `/api/health: ${reason(error)}`);
   }
 
-  // 4. Sign-in: the rest needs `host`.
+  // 4. OIDC doesn't use the legacy host handoff, shared secret, or launch tokens.
   const configuredSignIn = "Sign-in is configured";
+  if (signIn?.method === "oidc") {
+    pass(configuredSignIn, "OpenID Connect");
+    skip("Provider sign-in", "not verified; sign in from the board in a browser to check the board and account");
+    return steps;
+  }
   if (!signIn) {
     if (options.secret) fail(configuredSignIn, "signInOff", "a secret was given, but the board has no host");
     else skip(configuredSignIn, "the board has no host, so it's read-only");

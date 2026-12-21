@@ -19,6 +19,7 @@ import {
 import type { AppDetail } from "../../host/app-details";
 import { sqliteAppDetails } from "./app-details";
 import { insertPost } from "./create-post";
+import { oidcStorage } from "../oidc-storage";
 import {
   excerpt,
   imageUrl,
@@ -65,6 +66,19 @@ export function sqlDatabase(db: SqlDatabase): Database {
     return post;
   };
   return {
+    oidc: oidcStorage(
+      (sql, args = []) =>
+        db
+          .prepare(sql)
+          .bind(...args)
+          .first(),
+      (sql, args = []) =>
+        db
+          .prepare(sql)
+          .bind(...args)
+          .run(),
+      (error) => error instanceof Error && /\bno such table: cherami_auth_store\b/i.test(error.message),
+    ),
     listPosts: (query) => listPosts(db, query),
     getPost: (id, viewerId, options) => getPost(db, id, viewerId, options?.includeHidden ?? false),
 

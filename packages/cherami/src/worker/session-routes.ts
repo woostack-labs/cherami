@@ -93,6 +93,10 @@ export function sessionRoutes(app: Hono<AppEnv>, pruneAfterWrite: (c: Context<Ap
     }
     const user = { ...verified.user, displayName: withoutNul(verified.user.displayName) };
 
+    // The first legacy identity write permanently reserves this store against fresh-board OIDC.
+    if (db.oidc && !(await db.oidc.claimLegacy())) {
+      return c.json({ error: "sign_in_unavailable" }, 503, noStore);
+    }
     // Each token works once: its ID is kept until the token would have expired anyway. Handoff and
     // launch tokens share the one store of used IDs; their kinds are told apart by `typ`.
     if (!(await db.useHandoff(verified.tokenId, verified.expiresAt))) return refuse("already used");
@@ -141,6 +145,9 @@ export function sessionRoutes(app: Hono<AppEnv>, pruneAfterWrite: (c: Context<Ap
     const viewer = c.get("viewer");
     const board = c.get("board");
     if (viewer.kind === "user") await board.db.deleteSession(viewer.sessionHash);
-    return c.json({ viewer: null }, 200, { ...noStore, "set-cookie": clearedSessionCookie(board.config.basePath) });
+    return c.json({ viewer: null }, 200, {
+      ...noStore,
+      "set-cookie": clearedSessionCookie(board.config.basePath, await board.oidc?.cookieTag()),
+    });
   });
 }

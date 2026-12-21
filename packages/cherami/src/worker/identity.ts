@@ -2,6 +2,8 @@
 // See LICENSE for the additional term under section 7(b).
 import type { CommentsSetting } from "../config/types";
 import type { Board } from "./board";
+import type { VerifiedUser } from "./auth";
+import { oidcSubject } from "./oidc";
 import type { CommentPostState } from "./database";
 import { readSessionToken, resumeSession, sessionCookie } from "./session";
 
@@ -41,10 +43,16 @@ const ANONYMOUS: Identity = { viewer: { kind: "anonymous" }, renewedCookie: null
 
 export async function getViewer(request: Request, board: Board, now = Date.now(), renew = true): Promise<Identity> {
   const { basePath } = board.config;
-  const token = readSessionToken(request, basePath);
-  // Without an auth adapter nobody can sign in, so no session counts.
-  if (!token || !board.auth) return ANONYMOUS;
-  const session = await resumeSession(board.db, token, now, renew);
+  const tag = board.oidc ? await board.oidc.cookieTag() : undefined;
+  const token = readSessionToken(request, basePath, tag);
+  if (!token || (!board.auth && !board.oidc)) return ANONYMOUS;
+  // Check the OIDC identity and the current allowlist before deciding to renew its session.
+  const session = await resumeSession(board.db, token, now, renew, (stored) => {
+    if (!board.oidc) return true;
+    const { config } = board.oidc;
+    const sub = oidcSubject(config, stored.hostUserId);
+    return sub !== null && (config.mode !== "standalone" || config.approvedSubjects.includes(sub));
+  });
   if (!session) return ANONYMOUS;
   const user = { hostUserId: session.hostUserId, displayName: session.displayName };
   return {
@@ -52,11 +60,17 @@ export async function getViewer(request: Request, board: Board, now = Date.now()
       kind: "user",
       userId: session.userId,
       ...user,
-      admin: board.auth.isAdmin(user),
+      admin: viewerIsAdmin(board, user),
       sessionHash: session.idHash,
     },
-    renewedCookie: session.renewedUntil ? sessionCookie(token, session.renewedUntil, now, basePath) : null,
+    renewedCookie: session.renewedUntil ? sessionCookie(token, session.renewedUntil, now, basePath, tag) : null,
   };
+}
+
+export function viewerIsAdmin(board: Board, user: VerifiedUser): boolean {
+  if (!board.oidc) return board.auth?.isAdmin(user) ?? false;
+  const sub = oidcSubject(board.oidc.config, user.hostUserId);
+  return sub !== null && (board.oidc.config.adminSubjects?.includes(sub) ?? false);
 }
 
 /**

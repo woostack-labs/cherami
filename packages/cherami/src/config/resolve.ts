@@ -3,6 +3,7 @@
 import { WEBHOOK_EVENTS, type WebhookEventType } from "../host/webhook.ts";
 import { DEFAULT_LABELS } from "./defaults.ts";
 import { parseLocation, type BoardLocation } from "./location.ts";
+import { OIDC_START, resolveOidc } from "./oidc.ts";
 import type {
   BoardConfig,
   CheramiConfig,
@@ -78,6 +79,10 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
   const labels = config.labels ?? {};
   const location = configLocation(config);
   const origin = location?.origin ?? null;
+  if (config.oidc !== undefined && (!config.oidc || config.host || config.appDetails)) {
+    throw new Error("cherami: OIDC cannot be combined with legacy sign-in or private app drafts");
+  }
+  const oidc = config.oidc && resolveOidc(config.oidc, location);
   const basePath = location?.basePath ?? "";
   const ignored = ignoredOptions(config);
   const asset = (path: string) => {
@@ -89,19 +94,27 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
     url: location?.url ?? null,
     basePath,
     host: config.host ? resolveHost(config.host, origin) : null,
+    ...(oidc ? { oidc } : {}),
     signIn:
-      config.host && origin
+      oidc && origin
         ? {
-            appName: config.host.name ?? config.name,
-            url: config.host.signInUrl,
+            appName: oidc.mode === "app-linked" ? oidc.appName : config.name,
+            url: `${basePath}${OIDC_START}`,
             origin,
-            // Only when on, so a board with it off gets the same page as before.
-            ...(config.host.autoSignIn === true ? { auto: true as const } : {}),
+            method: "oidc",
           }
-        : null,
+        : config.host && origin
+          ? {
+              appName: config.host.name ?? config.name,
+              url: config.host.signInUrl,
+              origin,
+              // Only when on, so a board with it off gets the same page as before.
+              ...(config.host.autoSignIn === true ? { auto: true as const } : {}),
+            }
+          : null,
     theme: config.theme ? asset(config.theme) : null,
     customCss: config.customCss ? asset(config.customCss) : null,
-    mcp: config.mcp ?? true,
+    mcp: !oidc && (config.mcp ?? true),
     ...(ignored.length > 0 ? { ignored } : {}),
     // Only when set, so a board without webhooks has the same config as before.
     ...(config.webhooks !== undefined ? { webhooks: resolveWebhooks(config.webhooks, location) } : {}),
@@ -238,6 +251,7 @@ export function publicConfig(board: BoardConfig): PublicConfig {
     origin: _origin,
     url: _url,
     host: _host,
+    oidc: _oidc,
     theme: _theme,
     customCss: _customCss,
     mcp: _mcp,
