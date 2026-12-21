@@ -16,10 +16,11 @@ const initials = (name: string) =>
 
 /** The header's sign-in state: a quiet Sign in for visitors, the signed-in indicator otherwise. */
 export function Account() {
-  const { labels } = useConfig();
+  const { labels, signIn } = useConfig();
   const auth = useAuth();
   if (!auth.available) return null;
   if (!auth.viewer) {
+    if (signIn?.method === "oidc") return null;
     return (
       <button
         type="button"

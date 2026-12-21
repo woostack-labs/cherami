@@ -1,7 +1,76 @@
 ---
 title: Connect sign-in
-description: Let people who are signed in to your app post and vote on the board, with one shared secret and one route on your app's server.
+description: Set up OpenID Connect for a new web board or connect an existing app with signed handoffs.
 ---
+
+## OpenID Connect for new web boards
+
+[Walk through sign-in setup](/sign-in-setup/) with two examples. The guide doesn’t make changes or test your provider.
+
+### Decide who can use the board
+
+- **App-linked:** Ask the app owner to approve the board’s dedicated client and confirm the provider can enforce the app’s membership, device/account and freshness rules for it. Configure the provider to include a client-specific boolean eligibility claim in the signed ID token. Missing or false means no access. Sharing an issuer or receiving a valid ID token doesn’t prove eligibility. Stop if the owner cannot confirm equivalent rules, including whether the board’s independent session is appropriate for the app.
+- **Standalone:** Approve specific stable subjects (`sub`) from your chosen issuer. Neither a provider account nor a board approval grants admin rights. List admins separately. The board identifies people by exact issuer plus subject, never by email or name. Use the subjects issued **to this client**, particularly if the provider issues pairwise subjects.
+
+### Register and configure
+
+1. Use a Cher Ami release that includes OIDC. Start with a new, isolated database for each board and environment. Don’t point it at an existing board database or share it with a legacy runtime. Have the provider admin register a **confidential web client** per board and environment. Its exact redirect URI is the board’s canonical HTTPS URL plus `/api/auth/callback`, including the board’s path.
+2. Set the config below in `cherami.config.ts` instead of `host`. Set the provider-issued secret in protected **board-server** settings under the name in `clientSecretEnv`. Don’t put the value in the config, browser, app, source control or logs. The client must use `client_secret_basic` (default) or `client_secret_post`. Allow only the specific trusted HTTPS origins the issuer documents for its authorization, token or key endpoints when they differ from its own origin (`endpointOrigins`).
+3. Apply the packaged migrations using your usual [Node](/docs/guides/node/), [Vercel](/docs/guides/vercel/) or Worker release steps. OIDC needs migration 0008 and a database adapter with OIDC storage support. The board refuses an existing identity/session store or a different environment, URL, issuer or client on a bound store. There is no in-place conversion or fallback to legacy sign-in. Serve any apps sharing the board’s origin within the same trust boundary. Don’t log callback queries or token exchanges at your proxy or application host.
+
+**Mossbell**, a fictional notes app. Callback: `https://mossbell.example/feedback/api/auth/callback`.
+
+```ts
+import { defineConfig } from "cherami/config";
+
+export default defineConfig({
+  url: "https://mossbell.example/feedback",
+  name: "Mossbell",
+  label: "Feedback",
+  oidc: {
+    freshBoard: true,
+    environment: "production",
+    mode: "app-linked",
+    appName: "Mossbell",
+    issuer: "https://id.mossbell.example",
+    clientId: "mossbell-feedback-web",
+    clientSecretEnv: "BOARD_OIDC_CLIENT_SECRET",
+    eligibilityClaim: "mossbell_feedback_eligible",
+  },
+});
+```
+
+**Reading Room**, a standalone board. Callback: `https://reading-room.example/ideas/api/auth/callback`.
+
+```ts
+import { defineConfig } from "cherami/config";
+
+export default defineConfig({
+  url: "https://reading-room.example/ideas",
+  name: "Reading Room",
+  label: "Feedback",
+  oidc: {
+    freshBoard: true,
+    environment: "production",
+    mode: "standalone",
+    issuer: "https://login.reading-room.example",
+    clientId: "reading-room-feedback-web",
+    clientSecretEnv: "BOARD_OIDC_CLIENT_SECRET",
+    approvedSubjects: ["reader-001", "reader-002"],
+    adminSubjects: ["reader-002"],
+  },
+});
+```
+
+### Check sign-in
+
+Open your actual board, select **Sign in** and use the provider normally. On return and after reload, confirm the expected board and account. Try an unapproved account: provider sign-in alone shouldn’t open the board. If you cancel, start again from the board; you don’t need to register another client. **Sign out** ends only the board session. The board doesn’t retain the provider’s tokens or continuously check eligibility at the provider.
+
+`cherami check` diagnoses the board; it doesn’t verify registration, provider policy or a successful login. This path requires HTTPS discovery, authorization code flow with advertised S256 PKCE and a signed ID token for this client alone. [Google](https://developers.google.com/identity/openid-connect/openid-connect) and [Keycloak](https://www.keycloak.org/securing-apps/oidc-layers) document OIDC capabilities; live compatibility and app eligibility haven’t been verified. OAuth-only providers, public clients, anonymous access to these boards, native launch and automatic sign-in aren’t part of this path.
+
+## Legacy app-signed handoffs
+
+Use the rest of this guide for the existing signed-handoff flow, including [automatic sign-in](#sign-people-in-automatically) and [native apps](/docs/guides/native-app/).
 
 The board has no accounts of its own. When someone selects **Sign in**, the board sends them to your app. Your app's server signs a short-lived token for them with a secret it shares with the board, and sends them back. The board checks the token with the same secret. This guide adds your app's side: one secret and one route. [How sign-in works](/docs/explanation/sign-in/) explains the exchange in detail.
 

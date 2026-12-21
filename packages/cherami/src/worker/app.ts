@@ -3,14 +3,16 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { SORTS, STATUSES, type BoardConfig, type Sort, type Status } from "../config/types";
-import { denied, limited, noStore, readAtMost, readJson, type AppEnv, type Platform } from "./app-request";
-import { loadBoard, STORAGE_FIX, workerInputs, type Adapters, type Board, type Env } from "./board";
+import { denied, limited, noStore, readAtMost, readJson, type AppEnv } from "./app-request";
+import { STORAGE_FIX, workerInputs, type Adapters, type Env } from "./board";
+import { boardFetch, boardMiddleware } from "./board-request";
 import { InvalidCursor, type CommentRecord, type TimelineEventRecord } from "./database";
 import { feedbackDraftRoutes, privatePath, PRIVATE_NO_STORE, pruneAppDetails } from "./feedback-drafts";
 import { renderShell } from "./html";
 import { checkImage, IMAGE_MAX_BYTES, isImageId, newImageId } from "./images";
 import { handleMcp } from "./mcp";
-import { can, getViewer, type Viewer } from "./identity";
+import { can, viewerIsAdmin, type Viewer } from "./identity";
+import { oidcRoutes } from "./oidc-routes";
 import { postCreateRoutes } from "./post-create";
 import { sessionRoutes } from "./session-routes";
 import {
@@ -34,32 +36,7 @@ const isStatus = (value: string): value is Status => (STATUSES as readonly strin
 
 export type { Platform } from "./app-request";
 
-/**
- * Where a request lands on a board at `basePath` (such as "/feedback"; "" at the root of its host):
- * the same request with the base path taken off, for the routes; a redirect from the bare base path
- * to it with a trailing slash ("/feedback" to "/feedback/"); or a 404 for any path not under it.
- */
-export function underBasePath(request: Request, basePath: string): Request | Response {
-  if (!basePath) return request;
-  const url = new URL(request.url);
-  if (url.pathname === basePath) {
-    return new Response(null, { status: 307, headers: { location: `${basePath}/${url.search}` } });
-  }
-  if (!url.pathname.startsWith(`${basePath}/`)) {
-    return Response.json({ error: "not found" }, { status: 404, headers: { "cache-control": "no-store" } });
-  }
-  url.pathname = url.pathname.slice(basePath.length);
-  return new Request(url, request);
-}
-
-/** A redirect the routes answered (a clean URL for a file, say) moved under the base path. */
-function withBasePath(response: Response, basePath: string): Response {
-  const location = response.headers.get("location");
-  if (!basePath || !location?.startsWith("/") || location.startsWith("//")) return response;
-  const moved = new Response(response.body, response);
-  moved.headers.set("location", `${basePath}${location}`);
-  return moved;
-}
+export { underBasePath } from "./board-request";
 
 /**
  * The board's routes, on any platform: a standard Request in, a Response out. Platform entries
@@ -85,37 +62,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
 
   const viewerId = (viewer: Viewer) => (viewer.kind === "user" ? viewer.userId : null);
 
-  app.use(async (c, next) => {
-    const { board } = c.env;
-    c.set("board", board);
-    // Pages and assets don't need to know who is asking; only the API does.
-    if (!c.req.path.startsWith("/api/")) {
-      c.set("viewer", { kind: "anonymous" });
-      return next();
-    }
-    // Sensitive reads/checks never revive an older cookie after a session switch.
-    const renew = !privatePath(c.req.path) || (c.req.path === "/api/session/launch" && !board.config.appDetails);
-    const { viewer, renewedCookie } = await getViewer(c.req.raw, board, Date.now(), renew);
-    c.set("viewer", viewer);
-    await next();
-    if (renewedCookie && !c.res.headers.has("set-cookie")) c.res.headers.append("set-cookie", renewedCookie);
-  });
-
-  app.use("/api/*", async (c, next) => {
-    if (!can(c.get("viewer"), "read")) return c.json({ error: "forbidden" }, 403);
-    // Every change must come from the board's own pages (CSRF); bodies are JSON, except an image
-    // upload's, which is the image file itself.
-    if (c.req.method !== "GET" && c.req.method !== "HEAD") {
-      const origin = c.get("board").config.origin ?? new URL(c.req.url).origin;
-      if (c.req.header("origin") !== origin) return c.json({ error: "forbidden" }, 403);
-      const type = c.req.header("content-type") ?? "";
-      const upload = c.req.method === "POST" && c.req.path === "/api/images";
-      if ((c.req.method === "POST" || c.req.method === "PATCH") && !upload && !type.startsWith("application/json")) {
-        return c.json({ error: "send JSON" }, 415);
-      }
-    }
-    await next();
-  });
+  boardMiddleware(app);
 
   /**
    * Deletes a bounded batch of expired rows after a write, without delaying the response. Every
@@ -237,9 +184,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
   }
 
   /** Whether a comment's author is one of the board's admins: the auth adapter's answer, as for sign-in. */
-  const authorIsAdmin = (c: Context<AppEnv>, record: CommentRecord) =>
-    c.get("board").auth?.isAdmin({ hostUserId: record.author.hostUserId, displayName: record.author.displayName }) ??
-    false;
+  const authorIsAdmin = (c: Context<AppEnv>, record: CommentRecord) => viewerIsAdmin(c.get("board"), record.author);
 
   /** A comment as this viewer may see it: whether it's theirs, and for admins whether it's hidden. */
   function publicComment(c: Context<AppEnv>, record: CommentRecord): PostComment {
@@ -311,6 +256,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
   });
 
   sessionRoutes(app, pruneAfterWrite);
+  oidcRoutes(app, pruneAfterWrite);
   feedbackDraftRoutes(app);
 
   app.get("/api/posts", async (c) => {
@@ -405,7 +351,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
         "content-security-policy": "default-src 'none'; sandbox",
         // The file under an ID never changes. Private, so no shared cache keeps serving it after
         // its post is hidden or the image removed.
-        "cache-control": "private, max-age=31536000, immutable",
+        "cache-control": c.get("board").oidc ? "no-store" : "private, max-age=31536000, immutable",
       },
     });
   });
@@ -676,27 +622,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     return renderShell(response, config);
   });
 
-  return {
-    /** Answers one request, at the board's full public path. */
-    fetch: async (request: Request, platform: Platform): Promise<Response> => {
-      // The one config loader, with the request as sent (see `loadBoard`). A board that can't run
-      // as configured answers 500 and logs why, as an error in a route does.
-      let board: Board;
-      try {
-        board = loadBoard(platform.inputs, request, boardConfig, platform.storageFix);
-      } catch (error) {
-        if (privatePath(new URL(request.url).pathname)) {
-          return Response.json({ error: "app_details_unavailable" }, { status: 503, headers: PRIVATE_NO_STORE });
-        }
-        console.error(error);
-        return new Response("Internal Server Error", { status: 500 });
-      }
-      const { basePath } = board.config;
-      const routed = underBasePath(request, basePath);
-      if (routed instanceof Response) return routed;
-      return withBasePath(await app.fetch(routed, { ...platform, board }), basePath);
-    },
-  };
+  return boardFetch(app, boardConfig);
 }
 
 /** An error's message and its causes' messages. */

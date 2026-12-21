@@ -6,8 +6,10 @@ import { d1Database, sqlDatabase, type SqlDatabase } from "../../src/worker/d1";
 import { IMAGE_UPLOAD_TTL, InvalidImages } from "../../src/worker/database";
 import { appDetailsContract } from "./app-details-contract";
 import { databaseContract } from "./database-contract";
+import { oidcStorageContract } from "./oidc-storage-contract";
 
 const TABLES = [
+  "oidc_transactions",
   "feedback_draft_stage",
   "comments",
   "post_images",
@@ -23,6 +25,7 @@ const TABLES = [
 async function fresh() {
   await env.DB.prepare("DROP TRIGGER IF EXISTS refuse_app_details").run();
   await env.DB.batch(TABLES.map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
+  await env.DB.prepare("UPDATE cherami_auth_store SET binding = NULL WHERE id = 1").run();
   return {
     db: d1Database(env.DB),
     deletePost: async (id: number) => {
@@ -38,6 +41,7 @@ async function fresh() {
 }
 databaseContract("D1", fresh);
 appDetailsContract("D1", fresh);
+oidcStorageContract(fresh);
 
 // The SQLite adapter checks images, then writes the post in one batch. A prune claiming an image
 // between the two makes the batch's guard roll it back; the post is still refused with

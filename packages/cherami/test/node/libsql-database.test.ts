@@ -11,6 +11,7 @@ import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import { libsqlDatabase } from "../../src/worker/libsql";
 import { appDetailsContract } from "../worker/app-details-contract";
 import { databaseContract } from "../worker/database-contract";
+import { oidcStorageContract } from "../worker/oidc-storage-contract";
 
 // The libSQL adapter runs the D1 adapter's SQL on the same migrations, applied by cherami migrate.
 const MIGRATIONS = "src/worker/d1/migrations";
@@ -43,6 +44,7 @@ databaseContract("libSQL in memory", () => fresh(":memory:"));
 databaseContract("libSQL on a file", () => fresh(`file:${join(dir, `board-${n++}.db`)}`));
 appDetailsContract("libSQL in memory", () => fresh(":memory:"));
 appDetailsContract("libSQL on a file", () => fresh(`file:${join(dir, `board-${n++}.db`)}`));
+oidcStorageContract(() => fresh(`file:${join(dir, `board-${n++}.db`)}`));
 
 it("keeps old schemas and custom adapters usable off, but refuses activation without capability or schema", async () => {
   client = createClient({ url: ":memory:" });

@@ -3,6 +3,7 @@
 export { defineConfig, publicConfig, resolveConfig } from "./resolve.ts";
 export { DEFAULT_LABELS } from "./defaults.ts";
 export { COMMENT_MODES, SORTS, STATUSES } from "./types.ts";
+export type { OidcConfig } from "./oidc.ts";
 export type {
   BoardConfig,
   BrandAsset,

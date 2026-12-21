@@ -3,6 +3,9 @@
 // pnpm build:package: the installable package in the repository's dist/, built from empty so no
 // file from an earlier build (another branch's migration, say) can ship in a release.
 import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildFresh } from "./dist-manifest.ts";
 
@@ -16,5 +19,12 @@ function run(command: string, ...args: string[]) {
 const files = buildFresh(dist, () => {
   run("vite", "build", "--config", "vite.client.config.ts");
   run("tsdown");
+  // The OIDC libraries are bundled; ship their upstream MIT notices with the exported code.
+  const oidc = import.meta.resolve("openid-client");
+  const oauth = createRequire(oidc).resolve("oauth4webapi");
+  const licenses = join(dist, "licenses");
+  mkdirSync(licenses, { recursive: true });
+  copyFileSync(new URL("../LICENSE.md", oidc), join(licenses, "openid-client.txt"));
+  copyFileSync(join(oauth, "../../LICENSE.md"), join(licenses, "oauth4webapi.txt"));
 });
 console.log(`build:package: ${files.length} files in dist/, listed in dist/files.json`);

@@ -1,0 +1,12 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
+import "cherami/theme.css";
+import { SignInSetup } from "../components/SignInSetup";
+import Base from "../layouts/Base.astro";
+import "../styles/sign-in-setup.css";
+---
+
+<Base title="Choose how people sign in | Cher Ami" description="Walk through sign-in setup for a new feedback board.">
+  <SignInSetup client:load />
+</Base>

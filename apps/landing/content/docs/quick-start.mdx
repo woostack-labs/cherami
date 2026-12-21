@@ -1,7 +1,17 @@
 ---
 title: Quick start
-description: Add a feedback board to your project, brand it, sign in through your app and post the first idea, all on your own machine. Then deploy it.
+description: Set up sign-in for a new feedback board, or follow the legacy tutorial for app-signed handoffs.
 ---
+
+## New web boards
+
+[Walk through sign-in setup](/sign-in-setup/) to choose an app-linked or standalone board and see what your provider admin needs. Then follow [Connect sign-in](/docs/guides/sign-in/#openid-connect-for-new-web-boards) to configure a dedicated client and database. You can run the same board on [Node](/docs/guides/node/), [Vercel](/docs/guides/vercel/) or a Worker. You don’t need a particular host or sign-in provider.
+
+**Check:** Sign in at your actual board, then reload and confirm that the board title and signed-in account are both what you expected. A passing `cherami check` does not prove provider sign-in.
+
+## Legacy signed-handoff tutorial
+
+Use the tutorial below for app-signed handoffs. The `cherami init` sign-in flags set up that flow, not OpenID Connect. For app launches from iOS and Android, see [Connect a native app](/docs/guides/native-app/).
 
 In this tutorial you add a board to a project called Lantern. You install Cher Ami, give the board Lantern's name and colours, connect sign-in, and post an idea, all locally. The last step deploys it to Cloudflare. Use your own names wherever you see Lantern.
 

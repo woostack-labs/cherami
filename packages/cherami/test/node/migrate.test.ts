@@ -55,7 +55,7 @@ describe("cherami migrate on libSQL", () => {
 
   it("keeps a board's record and ids through 0006, which rebuilds moderation_events for comment events", async () => {
     const before = join(tmp, "before-0006");
-    cpSync(MIGRATIONS, before, { recursive: true, filter: (path) => !/000[67]_.*\.sql$/.test(path) });
+    cpSync(MIGRATIONS, before, { recursive: true, filter: (path) => !/000[678]_.*\.sql$/.test(path) });
     client = createClient({ url: `file:${join(tmp, "upgrade-0006.db")}` });
     await migrate(libsqlTarget(client), before);
     await client.executeMultiple(`
@@ -64,10 +64,7 @@ describe("cherami migrate on libSQL", () => {
       INSERT INTO moderation_events (id, post_id, actor_id, kind, status, created_at)
         VALUES (3, 7, 2, 'status', 'planned', 10), (4, 7, 2, 'hidden', NULL, 20);
     `);
-    expect(await migrate(libsqlTarget(client), MIGRATIONS)).toEqual([
-      "0006_comments.sql",
-      "0007_private_app_details.sql",
-    ]);
+    expect(await migrate(libsqlTarget(client), MIGRATIONS)).toEqual(ALL.slice(5));
     const events = await client.execute("SELECT id, kind, status, comment_id FROM moderation_events ORDER BY id");
     expect(events.rows.map((row) => [row.id, row.kind, row.status, row.comment_id])).toEqual([
       [3, "status", "planned", null],
@@ -143,11 +140,13 @@ describe.skipIf(!POSTGRES_URL)("cherami migrate on Postgres", () => {
     expect(await migrate(postgresTarget(db), POSTGRES_MIGRATIONS, (line) => log.push(line))).toEqual(PG_ALL);
     expect(await pgRecorded(db)).toEqual(PG_ALL);
     expect(await pgTables(db)).toEqual([
+      "cherami_auth_store",
       "cherami_migrations",
       "comments",
       "feedback_draft_stage",
       "handoff_tokens",
       "moderation_events",
+      "oidc_transactions",
       "post_app_details",
       "post_images",
       "posts",
@@ -173,7 +172,7 @@ describe.skipIf(!POSTGRES_URL)("cherami migrate on Postgres", () => {
 
   it("keeps a board's record through 0006 and accepts comment events", async () => {
     const before = join(tmp, "pg-before-0006");
-    cpSync(POSTGRES_MIGRATIONS, before, { recursive: true, filter: (path) => !/000[67]_.*\.sql$/.test(path) });
+    cpSync(POSTGRES_MIGRATIONS, before, { recursive: true, filter: (path) => !/000[678]_.*\.sql$/.test(path) });
     const { client: db } = await connect();
     await migrate(postgresTarget(db), before);
     await db.query(`
@@ -182,10 +181,7 @@ describe.skipIf(!POSTGRES_URL)("cherami migrate on Postgres", () => {
       INSERT INTO moderation_events (id, post_id, actor_id, kind, status, created_at)
         VALUES (3, 7, 2, 'status', 'planned', 10), (4, 7, 2, 'hidden', NULL, 20);
     `);
-    expect(await migrate(postgresTarget(db), POSTGRES_MIGRATIONS)).toEqual([
-      "0006_comments.sql",
-      "0007_private_app_details.sql",
-    ]);
+    expect(await migrate(postgresTarget(db), POSTGRES_MIGRATIONS)).toEqual(PG_ALL.slice(5));
     const events = await db.query("SELECT id::int, kind, status, comment_id FROM moderation_events ORDER BY id");
     expect(events.rows.map((row: Record<string, unknown>) => [row.id, row.kind, row.status, row.comment_id])).toEqual([
       [3, "status", "planned", null],

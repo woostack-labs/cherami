@@ -33,6 +33,8 @@ export default defineConfig({
       /^hono(\/|$)/,
       /^@hono\/node-server(\/|$)/,
       /^jose(\/|$)/,
+      /^openid-client(\/|$)/,
+      /^oauth4webapi(\/|$)/,
       /^@modelcontextprotocol\/sdk(\/|$)/,
       /^zod(\/|$)/,
     ],

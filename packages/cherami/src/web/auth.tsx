@@ -315,6 +315,7 @@ export function AuthProvider(props: {
   const [notice, setNotice] = useState<Notice>(handoff || launch ? "progress" : null);
   // A page load after a post or vote is the page view that removes the launch banner.
   const [banner, setBanner] = useState<LaunchBanner | null>(() => {
+    if (config.signIn?.method === "oidc") return null;
     const stored = readBanner();
     if (stored?.acted) saveBanner(null);
     return stored?.acted ? null : stored;
@@ -460,6 +461,7 @@ export function AuthProvider(props: {
 
   // A token can also arrive without a page load (a same-page redirect from the host).
   useEffect(() => {
+    if (config.signIn?.method === "oidc") return;
     const onHashChange = () => {
       const token = takeLaunch();
       const returned = token ? null : takeHandoff();
@@ -469,11 +471,17 @@ export function AuthProvider(props: {
     };
     addEventListener("hashchange", onHashChange);
     return () => removeEventListener("hashchange", onHashChange);
-  }, [exchange]);
+  }, [config.signIn?.method, exchange]);
 
   const startSignIn = useCallback(
     (intent?: Intent) => {
       if (!config.signIn) return;
+      if (config.signIn.method === "oidc") {
+        const start = new URL(config.signIn.url, config.signIn.origin);
+        start.searchParams.set("returnTo", `${location.pathname}${location.search}`);
+        location.assign(start.href);
+        return;
+      }
       if (config.appDetails) invalidatePrivate();
       const state = randomState();
       // Without storage the returning token can't be matched to this tab, so it won't be used.

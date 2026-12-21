@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import { cookieScope } from "../config/location";
-import type { Database } from "./database";
+import type { Database, SessionRecord } from "./database";
 
 const DAY = 86_400_000;
 
@@ -15,7 +15,8 @@ export const SESSION_COOKIE = "__Host-cherami_session";
 export const PATH_SESSION_COOKIE = "__Secure-cherami_session";
 
 /** The session cookie's name and `Path` for a board at `basePath` ("" at the root of its host). */
-export const sessionScope = (basePath = "") => cookieScope("cherami_session", basePath);
+export const sessionScope = (basePath = "", tag?: string) =>
+  cookieScope(tag ? `cherami_session_${tag}` : "cherami_session", basePath);
 /** Sessions last 30 days and are renewed while in use, once less than half is left. */
 export const SESSION_TTL = 30 * DAY;
 const RENEW_BELOW = SESSION_TTL / 2;
@@ -31,10 +32,10 @@ export async function sha256(text: string) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function readSessionToken(request: Request, basePath = ""): string | null {
+export function readSessionToken(request: Request, basePath = "", tag?: string): string | null {
   const header = request.headers.get("cookie");
   if (!header) return null;
-  const scope = sessionScope(basePath);
+  const scope = sessionScope(basePath, tag);
   for (const part of header.split(";")) {
     const [name, ...value] = part.trim().split("=");
     if (name === scope.name) return value.join("=") || null;
@@ -42,14 +43,14 @@ export function readSessionToken(request: Request, basePath = ""): string | null
   return null;
 }
 
-export function sessionCookie(token: string, expiresAt: number, now = Date.now(), basePath = "") {
+export function sessionCookie(token: string, expiresAt: number, now = Date.now(), basePath = "", tag?: string) {
   const maxAge = Math.max(0, Math.floor((expiresAt - now) / 1000));
-  const { name, path } = sessionScope(basePath);
+  const { name, path } = sessionScope(basePath, tag);
   return `${name}=${token}; Path=${path}; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 }
 
-export const clearedSessionCookie = (basePath = "") => {
-  const { name, path } = sessionScope(basePath);
+export const clearedSessionCookie = (basePath = "", tag?: string) => {
+  const { name, path } = sessionScope(basePath, tag);
   return `${name}=; Path=${path}; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 };
 
@@ -63,11 +64,17 @@ export async function startSession(db: Database, userId: number, now = Date.now(
 }
 
 /** The live session a cookie value names, renewed when past half its life. */
-export async function resumeSession(db: Database, token: string, now = Date.now(), renew = true) {
+export async function resumeSession(
+  db: Database,
+  token: string,
+  now = Date.now(),
+  renew = true,
+  accepts?: (session: SessionRecord) => boolean,
+) {
   if (!/^[\w-]{43}$/.test(token)) return null;
   const idHash = await sha256(token);
   const session = await db.findSession(idHash, now);
-  if (!session) return null;
+  if (!session || (accepts && !accepts(session))) return null;
   let renewedUntil: number | null = null;
   if (renew && session.expiresAt - now <= RENEW_BELOW) {
     renewedUntil = now + SESSION_TTL;

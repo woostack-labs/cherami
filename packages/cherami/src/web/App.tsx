@@ -6,6 +6,8 @@ import type { Viewer } from "./api";
 import { AuthProvider, type Handoff } from "./auth";
 import { Account } from "./components/Account";
 import { Board } from "./components/Board";
+import { BoardAccess } from "./components/BoardAccess";
+import type { OidcNotice } from "./oidc-notice";
 import { ChevronLeft, Pigeon } from "./components/icons";
 import { Link } from "./components/Link";
 import { NotFound, PostPage } from "./components/PostPage";
@@ -21,6 +23,7 @@ export function App({
   handoff = null,
   launch = null,
   viewer,
+  oidcNotice,
 }: {
   config: PublicConfig;
   handoff?: Handoff | null;
@@ -28,6 +31,7 @@ export function App({
   launch?: string | null;
   /** The viewer, when the page found it before rendering (automatic sign-in). */
   viewer?: Viewer | null | undefined;
+  oidcNotice?: OidcNotice | undefined;
 }) {
   // Links, API calls and image URLs go under the board's path (src/web/base.ts).
   setBasePath(config.basePath);
@@ -88,13 +92,15 @@ export function App({
         <main id="main" data-ca="main" tabIndex={-1}>
           <SignInNotice />
           <LaunchBanner page={pageKey} />
-          {route.page === "board" ? (
-            <Board sort={route.sort} status={route.status} q={route.q} navigate={navigate} announce={announce} />
-          ) : route.page === "post" ? (
-            <PostPage id={route.id} backHref={home} navigate={navigate} />
-          ) : (
-            <NotFound backHref={home} navigate={navigate} />
-          )}
+          <BoardAccess notice={oidcNotice}>
+            {route.page === "board" ? (
+              <Board sort={route.sort} status={route.status} q={route.q} navigate={navigate} announce={announce} />
+            ) : route.page === "post" ? (
+              <PostPage id={route.id} backHref={home} navigate={navigate} />
+            ) : (
+              <NotFound backHref={home} navigate={navigate} />
+            )}
+          </BoardAccess>
         </main>
         <PoweredBy />
         <output className="ca-visually-hidden" aria-live="polite">
