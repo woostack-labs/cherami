@@ -17,11 +17,10 @@ export default defineConfig({
   customCss: "../demo-host/custom.css",
   // Sign-in with the secret Lantern shares with the board: CHERAMI_SECRET in the project's
   // environment variables (and in Lantern's), never in this file.
-  appDetails: process.env.APP_DETAILS_DEMO === "on",
   host: {
     signInUrl: "https://lantern.example/sign-in?return_to={returnTo}",
     adminUserIds: ["lantern-admin"],
-    // Off, as on a board set up before it existed; the smoke test also runs it on (AUTO_SIGN_IN=on).
+    // The smoke test turns it on.
     autoSignIn: process.env.AUTO_SIGN_IN === "on",
   },
   labels: {

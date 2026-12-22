@@ -44,6 +44,10 @@ function respond(url: string, init: RequestInit = {}): Response {
     return new Response(null, { status: 400 });
   }
   if (parsed.pathname.endsWith("/api/session") && method === "GET") return Response.json({ viewer: server.viewer });
+  if (key === "POST /api/session/launch") {
+    server.viewer = { displayName: "Maya R.", admin: false };
+    return Response.json({ viewer: server.viewer });
+  }
   if (parsed.pathname.endsWith("/api/session") && method === "POST") {
     if (server.exchangeStatus !== 200)
       return Response.json({ error: "invalid_token" }, { status: server.exchangeStatus });
@@ -226,6 +230,19 @@ describe.each([
     expect(start?.handoff).toMatchObject({ token: "t1" });
     expect(start).not.toHaveProperty("viewer");
   });
+});
+
+it("signs in with a launch link in place of automatic sign-in, and asks the host nothing", async () => {
+  const config = configAt("https://feedback.lantern.example");
+  document.body.innerHTML = `<script id="cherami-config" type="application/json">${JSON.stringify(config)}</script><div id="root"></div>`;
+  history.replaceState(null, "", "/#launch=launch-token");
+  vi.resetModules();
+  await import("../../src/web/main");
+  await vi.waitFor(() => expect(document.querySelector('[data-ca="launch-banner"]')).not.toBeNull());
+  expect(server.calls).toContain("POST /api/session/launch");
+  expect(replaced).toEqual([]);
+  expect(server.calls.some((call) => call.includes(LANTERN))).toBe(false);
+  document.body.innerHTML = "";
 });
 
 describe("with host.autoSignIn off", () => {

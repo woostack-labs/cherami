@@ -64,11 +64,7 @@ const staticFile = (path: string) => {
 // default export's fetch. Vercel's request context gives @vercel/functions its waitUntil.
 (globalThis as Record<symbol, unknown>)[Symbol.for("@vercel/request-context")] = {
   get: () => ({
-    // The smoke test counts these lines.
-    waitUntil: (promise: Promise<unknown>) => {
-      console.log("serve-output: waitUntil");
-      void promise.finally(() => console.log("serve-output: waitUntil settled"));
-    },
+    waitUntil: (promise: Promise<unknown>) => void promise,
   }),
 };
 const functions = new Map<string, Promise<{ fetch(request: Request): Promise<Response> }>>();

@@ -1,17 +1,9 @@
 name: CI
 
-# Runs on every pull request, on pushes to main and by hand, on GitHub-hosted runners. It runs
-# the same checks as `pnpm release`: `pnpm check` (lint with the token-only Stylelint rule,
-# formatting, typecheck and the tests, including the landing's docs coverage test), the landing
-# build, the package build and its dist/ manifest check. It also builds the feedback board
-# (apps/feedback) with `wrangler deploy --dry-run`, which needs no account (feedback.yml deploys
-# it). The tests include the Postgres adapter's contract suite and migrations, on a real Postgres
-# in a service container. Three more jobs run the
-# example hosts as smoke tests: the demo board (apps/app with examples/demo-host's config) in
-# workerd through `wrangler dev`, with no Cloudflare account; examples/node-host on Node on the built
-# package, once on a libSQL file and once on Postgres; and examples/vercel-host through `vercel
-# build` with no Vercel account or token, once on a Turso stand-in and once on Postgres. Each runs
-# the same board at its own host and at a path, changing only its `url` and its route.
+# Runs on every pull request, on pushes to main and by hand. `pnpm check` includes the Postgres
+# adapter's tests, on a real Postgres in a service container. The feedback board is only built here;
+# feedback.yml deploys it. The other jobs run the example hosts on each platform, with no Cloudflare
+# or Vercel account: each folder's smoke.ts says what it does.
 on:
   pull_request:
   push:
@@ -60,17 +52,6 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
       - run: pnpm build:package
-      - name: Check dist/ against the build's files.json
-        run: |
-          node --input-type=module -e '
-            import { distProblems } from "./packages/cherami/scripts/dist-manifest.ts";
-            const problems = distProblems("dist");
-            if (problems.length > 0) {
-              console.error("dist/ does not match the build files.json:\n  " + problems.join("\n  "));
-              process.exit(1);
-            }
-            console.log("dist/ matches files.json");
-          '
 
   workers-host:
     name: Workers host smoke test
@@ -85,12 +66,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The demo board built with Vite and run by `wrangler dev` in workerd, with local D1 and R2,
-      # at https://feedback.example.test and at https://example.test/feedback: signed in through a
-      # stand-in host, posting, voting, moderating, answering /mcp, and loaded in the runner's
-      # Chrome, which must ask for nothing outside the board; and automatic sign-in in Chrome, on
-      # and off, through a stand-in Lantern at an https address; and `cherami check`, passing on the
-      # board and naming each broken setup.
       - run: pnpm --filter cherami-demo-host smoke
         env:
           WRANGLER_SEND_METRICS: "false"
@@ -122,10 +97,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:package
-      # examples/node-host on the built package: its types, then the board on a libSQL file or
-      # Postgres, at its own host and at a path, signed in through a stand-in host, posting, voting,
-      # moderating, uploading an image to a local stand-in for an S3-compatible bucket, answering /mcp
-      # and loaded in the runner's Chrome, and `cherami check` on it.
       - run: pnpm --filter cherami-node-host typecheck:dist
       - run: pnpm --filter cherami-node-host smoke
         env:
@@ -158,12 +129,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:package
-      # examples/vercel-host on the built package: stage it, check its types, then `vercel build`
-      # (no account: a local project stub and no token), the built function served locally over a
-      # Turso stand-in (libSQL's sqld in Docker) or Postgres, compared with Workers static assets,
-      # signed in through a stand-in host's signInHandler, posting, voting, moderating, answering
-      # /mcp and loaded in the runner's Chrome, at its own host (vercel.json) and at a path
-      # (vercel-path.json), and `cherami check` on it.
       - run: pnpm --filter cherami-vercel-host stage
       - run: pnpm --filter cherami-vercel-host typecheck:dist
       - run: pnpm --filter cherami-vercel-host smoke

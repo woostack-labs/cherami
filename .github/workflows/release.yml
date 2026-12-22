@@ -1,11 +1,10 @@
 name: Release
 
-# Runs on a GitHub-hosted runner when a version tag is pushed. Tags come from `pnpm release`,
-# which commits the built package (dist/) on the tag, pushes it and creates the GitHub release
-# itself. This verifies the tag independently: it checks the tag is a release commit, reruns the
-# checks on its source commit and compares a fresh build with the tagged dist/. It creates the
-# release only when it's missing (say `gh release create` failed after the tag was pushed), so it
-# never duplicates or fails on the release `pnpm release` made (see "Cutting a release" in the docs' Releases page).
+# Runs when a version tag is pushed. Tags come from `pnpm release`, which runs the checks, commits the
+# built package (dist/) on the tag, pushes it and creates the GitHub release itself (see "Cutting a
+# release" in the docs' Releases page). This verifies the tag: it's a release commit, and a fresh
+# build of its source commit is the same as its dist/. It doesn't rerun the checks: CI runs them on
+# main. It creates the release only if `pnpm release` couldn't after pushing the tag.
 on:
   push:
     tags: ["v*.*.*"]
@@ -21,18 +20,8 @@ jobs:
   release:
     name: Check and release
     runs-on: ubuntu-latest
-    # The checks include the Postgres tests, as in CI.
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       TAG: ${{ github.ref_name }}
-      CHERAMI_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -61,8 +50,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm --filter cherami-landing build
       - run: pnpm build:package
 
       - name: Compare the build with the tagged dist/
