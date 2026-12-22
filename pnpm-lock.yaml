@@ -59,7 +59,7 @@ importers:
     dependencies:
       cherami:
         specifier: github:woostack-labs/cherami#v0.8.0
-        version: https://codeload.github.com/woostack-labs/cherami/tar.gz/101e45e4f7723c08cab4d60a7f22ed2af2b1be79(@libsql/client@0.18.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.2(ws@8.23.1))(aws4fetch@1.0.20)(pg@8.23.1)(vitest@4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1)))
+        version: git+https://git@github.com:woostack-labs/cherami.git#101e45e4f7723c08cab4d60a7f22ed2af2b1be79(@libsql/client@0.18.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.2(ws@8.23.1))(aws4fetch@1.0.20)(pg@8.23.1)(vitest@4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1)))
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261203.1
@@ -215,8 +215,8 @@ importers:
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.26
+        version: 4.13.26
       jose:
         specifier: ^6.3.0
         version: 6.3.0
@@ -241,7 +241,7 @@ importers:
         version: 5.20261203.1
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.23)
+        version: 2.1.11(hono@4.13.26)
       '@libsql/client':
         specifier: ^0.18.0
         version: 0.18.0
@@ -433,8 +433,8 @@ packages:
     peerDependencies:
       vite: ^8.3.3
 
-  '@babel/code-frame@7.29.17':
-    resolution: {integrity: sha512-IdlVpcDeoDATtN2cfmnVk0A4XJKhu7SlpGuSaiOFdko09YC1MD07WokWUSEdw5R2o4o8VObX2LzViQW6VXnzkA==}
+  '@babel/code-frame@7.29.20':
+    resolution: {integrity: sha512-ftjFDL2cqMzvvK/x59SijatQjZM4E3T3bPdE7SyLerjEKvoVwQ6KZHGNqadPM75GWCIWNf6oH5HhF+0zP1bVIA==}
     engines: {node: '>=6.9.0'}
 
   '@babel/helper-string-parser@7.29.17':
@@ -445,6 +445,10 @@ packages:
     resolution: {integrity: sha512-AG+olLB+teKhkQ2WYJeaZqJwNLjtWTz1waQIP/tEYITzVzpdHLP7IXx2c/bH2JTsNCgvWlkqdCv91xcb8lul8Q==}
     engines: {node: '>=6.9.0'}
 
+  '@babel/helper-validator-identifier@7.29.20':
+    resolution: {integrity: sha512-k1kpe/n+l8pQW3pgxjRZQbnesfk1DSQpVV7pQ98VEe0EtK4LD79cFg576z6epzA/5WsKv5Gm866TD2tkH2+kvA==}
+    engines: {node: '>=6.9.0'}
+
   '@babel/parser@7.29.17':
     resolution: {integrity: sha512-I+0olVqWMm9bimQJc/5B3jn1nivNDXtnMtDVs07XdHzZLcWa2N/mlCTPmAsQg95QcKoXSuFD2Yz4fwdtoyk7DQ==}
     engines: {node: '>=6.0.0'}
@@ -452,6 +456,10 @@ packages:
 
   '@babel/runtime@7.29.17':
     resolution: {integrity: sha512-CvlZdpED5dsu21yK0DfpXksJWt1zeW09lY49hp7P9cA5Qedx/QkwEs1PfluSJjijH9i94oT9LmtgGWlPY8ISzw==}
+    engines: {node: '>=6.9.0'}
+
+  '@babel/runtime@7.29.20':
+    resolution: {integrity: sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ==}
     engines: {node: '>=6.9.0'}
 
   '@babel/runtime@8.1.5':
@@ -3188,8 +3196,8 @@ packages:
   character-reference-invalid@2.0.1:
     resolution: {integrity: sha512-iBZ4F4wRbyORVsu0jPV7gXkOsGYjGHPmAyv+HiHG8gi5PtC9KI2j1+v8/tlibRvjoWX027ypmG/n0HtO5t7unw==}
 
-  cherami@https://codeload.github.com/woostack-labs/cherami/tar.gz/101e45e4f7723c08cab4d60a7f22ed2af2b1be79:
-    resolution: {tarball: https://codeload.github.com/woostack-labs/cherami/tar.gz/101e45e4f7723c08cab4d60a7f22ed2af2b1be79}
+  cherami@git+https://git@github.com:woostack-labs/cherami.git#101e45e4f7723c08cab4d60a7f22ed2af2b1be79:
+    resolution: {commit: 101e45e4f7723c08cab4d60a7f22ed2af2b1be79, repo: git@github.com:woostack-labs/cherami.git, type: git}
     version: 0.8.0
     engines: {node: '>=22.18'}
     hasBin: true
@@ -3485,6 +3493,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -3919,6 +3928,7 @@ packages:
   glob@13.0.7:
     resolution: {integrity: sha512-wfsFgXQ8A3SEI9XGf7Nl3Y9l7ffSrGh7SUCT7vU/2CzYPep9kjxAn1S40F9OPKxAMGCVl7HtNlJhrCJUeUq83g==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   globalthis@1.0.4:
     resolution: {integrity: sha512-DpLKbNU4WylpxJykQujfCcwYWiV/Jhm50Goo0wrVILAv5jOr9d+H+UR3PhSCD2rCCEIg0uc+G+muBTwD54JhDQ==}
@@ -3979,8 +3989,8 @@ packages:
   hastscript@9.0.3:
     resolution: {integrity: sha512-1ALZXSmCGmW3h8AMz4R4+QKSKFi7sNgXLVwmwB8FYVtl1CwQ3WDkSAEY/d5tp1g/vbQgq2s1WlHgfO3jbw1TsA==}
 
-  hono@4.13.23:
-    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
+  hono@4.13.26:
+    resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
 
   hookable@6.1.2:
@@ -6149,9 +6159,9 @@ snapshots:
       vite: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1)
       zod: 4.6.7
 
-  '@babel/code-frame@7.29.17':
+  '@babel/code-frame@7.29.20':
     dependencies:
-      '@babel/helper-validator-identifier': 7.29.17
+      '@babel/helper-validator-identifier': 7.29.20
       js-tokens: 4.0.0
       picocolors: 1.1.1
 
@@ -6159,11 +6169,15 @@ snapshots:
 
   '@babel/helper-validator-identifier@7.29.17': {}
 
+  '@babel/helper-validator-identifier@7.29.20': {}
+
   '@babel/parser@7.29.17':
     dependencies:
       '@babel/types': 7.29.17
 
   '@babel/runtime@7.29.17': {}
+
+  '@babel/runtime@7.29.20': {}
 
   '@babel/runtime@8.1.5': {}
 
@@ -6693,9 +6707,9 @@ snapshots:
     optionalDependencies:
       '@oxc-project/types': 0.160.0
 
-  '@hono/node-server@2.1.11(hono@4.13.23)':
+  '@hono/node-server@2.1.11(hono@4.13.26)':
     dependencies:
-      hono: 4.13.23
+      hono: 4.13.26
 
   '@img/colour@1.1.0': {}
 
@@ -6914,7 +6928,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 2.1.11(hono@4.13.23)
+      '@hono/node-server': 2.1.11(hono@4.13.26)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
@@ -6924,7 +6938,7 @@ snapshots:
       eventsource-parser: 3.1.1
       express: 5.3.0
       express-rate-limit: 8.7.5(express@5.3.0)
-      hono: 4.13.23
+      hono: 4.13.26
       jose: 6.3.0
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.2
@@ -7517,8 +7531,8 @@ snapshots:
 
   '@testing-library/dom@10.4.2':
     dependencies:
-      '@babel/code-frame': 7.29.17
-      '@babel/runtime': 7.29.17
+      '@babel/code-frame': 7.29.20
+      '@babel/runtime': 7.29.20
       '@types/aria-query': 5.0.4
       aria-query: 5.3.0
       dom-accessibility-api: 0.5.16
@@ -8573,7 +8587,7 @@ snapshots:
 
   character-reference-invalid@2.0.1: {}
 
-  cherami@https://codeload.github.com/woostack-labs/cherami/tar.gz/101e45e4f7723c08cab4d60a7f22ed2af2b1be79(@libsql/client@0.18.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.2(ws@8.23.1))(aws4fetch@1.0.20)(pg@8.23.1)(vitest@4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1))):
+  cherami@git+https://git@github.com:woostack-labs/cherami.git#101e45e4f7723c08cab4d60a7f22ed2af2b1be79(@libsql/client@0.18.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.2(ws@8.23.1))(aws4fetch@1.0.20)(pg@8.23.1)(vitest@4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1))):
     optionalDependencies:
       '@libsql/client': 0.18.0
       '@vercel/blob': 2.9.0
@@ -9495,7 +9509,7 @@ snapshots:
       property-information: 7.2.0
       space-separated-tokens: 2.0.2
 
-  hono@4.13.23: {}
+  hono@4.13.26: {}
 
   hookable@6.1.2: {}
 
