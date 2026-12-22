@@ -26,12 +26,6 @@ describe("theme contract", () => {
     expect(componentCss).toMatch(/@layer cherami\.components\s*\{/);
   });
 
-  it("is documented in full", () => {
-    const docs = readFileSync(join(pkg, "../../docs/theming.md"), "utf8");
-    const undocumented = [...declared].filter((name) => !docs.includes(`\`${name}\``));
-    expect(undocumented).toEqual([]);
-  });
-
   it("lets the example host theme set only contract properties", () => {
     const theme = readFileSync(join(pkg, "../../examples/demo-host/theme.css"), "utf8");
     const set = [...theme.matchAll(/(--ca-[\w-]+)\s*:/g)].map((m) => m[1]);

@@ -6,7 +6,7 @@
   Components read only these properties (Stylelint enforces it). A host's theme.css sets any
   subset on :root and wins over these defaults whatever the load order, because the defaults
   live in a cascade layer and host CSS does not. Colours use light-dark(), so one declaration
-  covers both schemes. See docs/theming.md for the full reference.
+  covers both schemes.
 
   The comment directly above each property is its description. The docs site builds the theme
   variables reference from them and fails to build if one is missing. A comment followed by a

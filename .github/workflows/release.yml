@@ -5,7 +5,7 @@ name: Release
 # itself. This verifies the tag independently: it checks the tag is a release commit, reruns the
 # checks on its source commit and compares a fresh build with the tagged dist/. It creates the
 # release only when it's missing (say `gh release create` failed after the tag was pushed), so it
-# never duplicates or fails on the release `pnpm release` made (see README, "Releasing").
+# never duplicates or fails on the release `pnpm release` made (see "Cutting a release" in the docs' Releases page).
 on:
   push:
     tags: ["v*.*.*"]

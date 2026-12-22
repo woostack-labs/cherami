@@ -59,17 +59,9 @@ For a board on the web, `wrangler.jsonc` also gets the route that sends the boar
   ],
 ```
 
-Under a path of your site, such as `--url https://lantern.example/feedback`, it's two zone routes, for the path and for everything under it, on the zone named by the hostname's last two labels:
+Under a path of your site, such as `--url https://lantern.example/feedback`, it's [two zone routes](/docs/guides/path/#2-route-the-path-to-the-board), on the zone named by the hostname's last two labels.
 
-```jsonc
-  // The board under /feedback on lantern.example: zone routes for the path and everything under it.
-  "routes": [
-    { "pattern": "lantern.example/feedback", "zone_name": "lantern.example" },
-    { "pattern": "lantern.example/feedback/*", "zone_name": "lantern.example" },
-  ],
-```
-
-Change `zone_name` if your domain is under a two-part suffix such as `example.co.uk`. [Serve the board on a path](/docs/guides/path/) explains the routes. For a local address such as the default, `init` writes no route and prints both shapes to choose from before you deploy.
+Change `zone_name` if your domain is under a two-part suffix such as `example.co.uk`. For a local address such as the default, `init` writes no route and prints both shapes to choose from before you deploy.
 
 ### What init writes
 

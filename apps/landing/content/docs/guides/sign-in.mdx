@@ -88,11 +88,9 @@ The secret is a random string of at least 32 bytes. If you set up the board with
 node -e "console.log(crypto.randomBytes(32).toString('base64url'))"
 ```
 
-The board and your app both use it exactly as written: its characters are the key, and nothing decodes it. `cherami init` makes 32 random bytes, written as 43 base64url characters. A secret under 32 bytes is refused when the board starts.
-
 Keep it out of git and out of `cherami.config.ts`. Give the same value to both sides, as `CHERAMI_SECRET`:
 
-- **The board.** On Cloudflare, `pnpm exec wrangler secret put CHERAMI_SECRET` in the board's folder; for local runs, `wrangler dev` reads it from `.dev.vars`. On a Node server or Vercel, set the `CHERAMI_SECRET` environment variable, which `serve` and `createFunction` read.
+- **The board.** On Cloudflare, `pnpm exec wrangler secret put CHERAMI_SECRET` in the board's folder. [CHERAMI_SECRET](/docs/reference/configuration/#cherami_secret) has the other platforms.
 - **Your app's server.** As a secret or environment variable, the same way. The rest of this guide reads it from `env.CHERAMI_SECRET`.
 
 `cherami init` prints a command that copies the secret from `.dev.vars` to the board without showing it: `grep '^CHERAMI_SECRET=' .dev.vars | cut -d= -f2- | pnpm exec wrangler secret put CHERAMI_SECRET`.
@@ -139,7 +137,7 @@ For each request, it:
 2. Asks `getUser` who's signed in. If nobody is, it returns what `signIn` returns. `returnHere` is this route's full URL, `return_to` included, so after signing in your app sends the person back here and the sign-in carries on.
 3. Mints a token for the person and redirects (303) to the board page with the token in its fragment.
 
-When the board asks "don't prompt" (`prompt=none`, for [automatic sign-in](#sign-people-in-automatically)), step 2 never calls `signIn`: someone signed out goes straight back to the board page with "not signed in" (`#error=login_required`) and no token.
+For [automatic sign-in](#sign-people-in-automatically) (`prompt=none`), step 2 never calls `signIn`: someone signed out goes straight back to the board with no token.
 
 Only `id` and `name` reach the board. `id` is your app's stable user ID, up to 255 characters, and `name` is shown on the person's posts.
 
@@ -147,7 +145,7 @@ Only `id` and `name` reach the board. `id` is your app's stable user ID, up to 2
 
 `signInHandler` checks its options when you call it, so a missing or short secret fails when your app starts, not on someone's first sign-in.
 
-`boardUrl` is the board's `url`, exactly: `https://feedback.lantern.example` for a board on its own host, or `https://lantern.example/feedback` for one on a path. It's also the token's audience, so a token minted for one board is refused by any other, including another path on the same site. `boardOrigin` is its earlier name and still works for a board at the root of its host: only its origin counts, as before.
+`boardUrl` is the board's `url`, exactly: `https://feedback.lantern.example` for a board on its own host, or `https://lantern.example/feedback` for one on a path. It's also the token's audience, so a token minted for one board is refused by any other, including another path on the same site.
 
 ## 4. Point the board at your app
 
@@ -184,7 +182,7 @@ On the first visit in a browser session, when the person has no board session, t
 
 `signInHandler` answers both. Only turn the switch on once your route does: a route that ignores `prompt=none` sends signed-out people to your login screen the moment they open the board. With the switch off, the board never sends `prompt=none` and behaves as before.
 
-The board tries once per browser session, across its tabs, and not again after someone signs out on the board. It never redirects from the server, so `/mcp`, the API, crawlers and visitors without JavaScript see the public board as before. If your app can't be reached, the board loads for reading without the round trip. [How sign-in works](/docs/explanation/sign-in/#automatic-sign-in) has the details.
+The board tries once per browser session, and not again after someone signs out on the board. [How sign-in works](/docs/explanation/sign-in/#automatic-sign-in) has the details.
 
 **Check:** each check needs a fresh browser session with no board session. A new ordinary window doesn't give you one, because it shares the browser's session cookies. Use a private (incognito) window, and close every other private window first, since they share one session too. Or clear the board's cookies for its address in your browser's settings, which removes both its session and its note that it already tried. Signing out on the board isn't enough, because that notes a try too.
 
@@ -290,7 +288,7 @@ Changing the secret signs nobody out: sessions don't depend on it. Tokens live a
 
 ## Use a key pair
 
-Instead of a shared secret, your app can sign tokens with the private half of a key pair and publish the public half, so the board can check tokens but never mint them. Boards set up before the shared secret work this way, and keep working unchanged. It takes more setup: a key to create and store, a key set to publish and `host.jwksUrl` to set.
+Instead of a shared secret, your app can sign tokens with the private half of a key pair and publish the public half. [How sign-in works](/docs/explanation/sign-in/#the-secret-or-a-key-pair) compares the two.
 
 ### 1. Create a signing key
 
@@ -372,7 +370,7 @@ const board = createWorker(config, {
 });
 ```
 
-Dispatch by hostname as in [Mount the board in your own Worker](#mount-the-board-in-your-own-worker). The board caches the keys for 10 minutes and calls `keys` again when a token names a `kid` it doesn't know, so key rotation works as below. If `keys` throws, sign-in says to try again in a moment. The [adapters reference](/docs/reference/adapters/#jwtauth) has the details.
+Dispatch by hostname as in [Mount the board in your own Worker](#mount-the-board-in-your-own-worker). The [adapters reference](/docs/reference/adapters/#jwtauth) has every `jwtAuth` option.
 
 ### Rotate the signing key
 
@@ -383,7 +381,7 @@ Dispatch by hostname as in [Mount the board in your own Worker](#mount-the-board
 
 ### Move from a key pair to the secret
 
-A board can have both: with `CHERAMI_SECRET` set and `host.jwksUrl` (or `keys`) kept, it accepts HS256 tokens signed with the secret and tokens signed with your key pair, each checked only its own way, so the move has no gap:
+A board can accept both at once, so the move has no gap:
 
 1. Set the secret on the board and deploy it. A board that passes its own `jwtAuth({ url, host, keys })`, as in [Mount the board in your own Worker with a key pair](#mount-the-board-in-your-own-worker-with-a-key-pair), reads no secret by itself: add `secret: env.CHERAMI_SECRET` to that call.
 2. Switch your app to `secret`, or to `signInHandler`, and deploy it.
@@ -456,6 +454,7 @@ The full message is "Please sign in again. That sign-in link expired or was alre
 | `it answers a different sign-in`                                                                     | The token's `nonce` isn't the state of the sign-in this tab started. Pass the state from `return_to` through unchanged.                                                                                          |
 | `an ID has a NUL character`                                                                          | The user ID or token ID contains a NUL character (U+0000), which the board never stores. Send IDs without it.                                                                                                    |
 | `a launch token can't be used as a handoff token`                                                    | The token came from `createLaunchUrl`, which is for opening the board from an app. The sign-in route mints with `signInHandler`, `handoffRedirect` or `mintHandoffToken`.                                        |
+| `not a sign-in token`                                                                                | The token is for a [feedback draft](/docs/guides/feedback-drafts/), from `createFeedbackDraftLaunch`, which the sign-in route doesn't take.                                                                      |
 | `already used`                                                                                       | Reused: each token works once. This happens when the same token URL is opened twice, for example by reloading it.                                                                                                |
 | `"alg" (Algorithm) Header Parameter value not allowed`                                               | Key pair: the token's algorithm isn't in the board's `host.algorithms`, which defaults to `["RS256", "ES256"]`. Add it there. HS256 is only ever checked with `CHERAMI_SECRET`, never through `host.algorithms`. |
 

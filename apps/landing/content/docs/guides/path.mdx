@@ -18,7 +18,7 @@ In `cherami.config.ts`, set `url` to the path:
 url: "https://lantern.example/feedback",
 ```
 
-Everything the board serves moves under it: its pages, the prebuilt UI's files, your brand files (`/feedback/brand/theme.css`), the API (`/feedback/api/…`), `/mcp` (`/feedback/mcp`) and image URLs. The same build serves any address, so there's nothing else to change in the board. [Where the board lives](/docs/reference/configuration/#where-the-board-lives) lists the rules for the address.
+Everything the board serves moves under it, and the same build serves any address, so there's nothing else to change in the board. [Where the board lives](/docs/reference/configuration/#where-the-board-lives) has the details and the rules for the address.
 
 ## 2. Route the path to the board
 
@@ -62,9 +62,9 @@ const feedbackSignIn = signInHandler({
 
 `signInHandler` then only sends people back to pages under `/feedback/` on `lantern.example`: it refuses `/other`, `/feedbackx` and `/feedback/../other`. The token's audience is `https://lantern.example/feedback`, so a token minted for the board's old address, or for another board on the same site, is refused here.
 
-The board keeps its session to its path: the cookie is `__Secure-cherami_session` with `Path=/feedback/`, sent only with the board's requests, never with the rest of your site's. People signed in at the old address sign in once more at the new one.
+The board keeps [its session](/docs/explanation/sign-in/#the-session) to its path, so people signed in at the old address sign in once more at the new one.
 
-The board shares an origin with your site, so a script on any of your site's pages can call the board's API as the person visiting, and the board's pages can call your site's. Put the board under a path only on a site whose pages you trust as much as the board's, and on a domain whose subdomains you control: unlike `__Host-`, a `__Secure-` cookie can be set from a sibling subdomain.
+The board shares an origin with your site, so a script on any of your site's pages can call the board's API as the person visiting, and the board's pages can call your site's. Put the board under a path only on a site whose pages you trust as much as the board's, and on a domain whose subdomains you control.
 
 **Check:** select **Sign in** on the board. You come back to the same page under `/feedback/`, signed in.
 
