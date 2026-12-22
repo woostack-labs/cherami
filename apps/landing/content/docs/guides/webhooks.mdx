@@ -200,7 +200,7 @@ Each event gets up to 3 attempts, half a second and then a second and a half apa
 cherami: webhook post.created msg_4c1f0a9e6b2d4f8a9c3e7b5d1a2f6c8e to hooks.lantern.example failed after 3 attempts: status 500
 ```
 
-Delivery is best effort: there's no queue, so an event is lost if your receiver is down for all 3 attempts. Catch up from the board's API (`GET /api/posts`) or [its MCP server](/docs/guides/mcp/). On Cloudflare, a Worker's background work ends 30 seconds after the response, so a third attempt that also waits the full 10 seconds may be cut short. The same event can arrive twice, for example when your 2xx answer is lost on the way back, so use `id` to skip repeats.
+Delivery is best effort: there's no queue, so an event is lost if your receiver is down for all 3 attempts. Catch up from [the board's API](/docs/guides/moderation/#use-the-api), newest first, or [its MCP server](/docs/guides/mcp/). On Cloudflare, a Worker's background work ends 30 seconds after the response, so a third attempt that also waits the full 10 seconds may be cut short. The same event can arrive twice, for example when your 2xx answer is lost on the way back, so use `id` to skip repeats.
 
 ## Errors
 

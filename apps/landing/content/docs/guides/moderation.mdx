@@ -50,7 +50,7 @@ The board records that you edited the post, and when, but not the old text. Once
 
 ## Hide a post
 
-Hide spam, duplicates or anything that shouldn't be on the board.
+Hide spam, duplicates or anything that shouldn't be on the board. The board already limits each person to 5 posts in 10 minutes and 20 a day, and to 60 vote changes a minute.
 
 1. Select **More** (⋯) on the post.
 2. Select **Hide from the board**.
@@ -88,3 +88,23 @@ Only admins see the record:
 - A post's page shows the same under its date, plus the latest edit: "Edited by Rae T. on Dec 6." Its More menu has no record, because the page already shows it.
 
 Visitors and authors never see who changed a post. All of these messages can be reworded through `labels`; see the [configuration reference](/docs/reference/configuration/#labels).
+
+## Use the API
+
+The board's own pages use this API, under the board's address. `GET /api/posts` lists 50 posts at a time, and takes:
+
+| Parameter | Does                                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------ |
+| `sort`    | `top` (the default), `trending` or `new`.                                                              |
+| `status`  | Only posts with one status: `open`, `planned`, `in_progress`, `done` or `declined`.                    |
+| `q`       | Only posts with every one of these words in the title or details, in any case. At most 200 characters. |
+| `cursor`  | The next page: the previous page's `nextCursor`. Keep the other parameters the same.                   |
+| `hidden`  | `true` lists the hidden posts instead. Admins only.                                                    |
+
+`PATCH /api/posts/<post>` changes a post, for admins only. Its JSON body has any of `status`, `hidden` (`true` or `false`), `title` and `details`, and it's recorded like a change made on the board:
+
+```json
+{ "status": "planned" }
+```
+
+Admin requests need an admin's session cookie. A change also needs an `Origin` header with the board's origin, such as `https://feedback.lantern.example`, and `Content-Type: application/json`. On a board with [provider sign-in](/docs/reference/configuration/#provider-sign-in-for-new-web-boards), reading needs a session too.

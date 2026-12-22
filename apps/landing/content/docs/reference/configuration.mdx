@@ -54,20 +54,14 @@ Everything follows it: the pages and their links, the prebuilt UI's files and yo
 
 The address must be an `http(s)` URL with no query, fragment or user info. Its path, if any, is made of letters, digits, `-`, `_` and `.`: no `.` or `..` segments, no empty segments, and no other character, such as `;`, `,`, `*`, a space or a percent-escape (`;` and `,` would cut the session cookie's `Path` short, and `*` is a wildcard in a route pattern). The message names the character it refuses. A trailing slash is dropped, and the path keeps its case, so `/Feedback` is a different board from `/feedback`.
 
-The address decides these things for legacy signed handoffs:
-
-- **The token's audience** is the address with no trailing slash: `https://feedback.lantern.example`, or `https://lantern.example/feedback`. At the root of a host, that's the origin, the same audience as before `url`, so tokens your app already mints still work. Pass the same address to `signInHandler` as `boardUrl`.
-- **The return address** your app accepts must be on the board: exactly its origin, and the board's path or a page under it, matched by whole segments. A board at `/feedback` refuses `/other`, `/feedbackx`, `/Feedback/` and `/feedback/../other`.
-- **The session cookie** is `__Host-cherami_session` with `Path=/` at the root of a host, which pins it to that exact host. `__Host-` requires `Path=/`, so under a path it's `__Secure-cherami_session` with `Path=/feedback/`: HTTPS only, and sent only with the board's own requests, never with the rest of your site's. Unlike `__Host-`, a `__Secure-` cookie can be set by another subdomain of your domain, so serve the board under a path only on a domain whose subdomains you control.
-
-`origin` is the setting before `url`. It still works for a board at the root of its host, so an existing config needs no change; it can't have a path. Set one of them, not both.
+For legacy signed handoffs, the address is also the [token's audience](/docs/explanation/sign-in/#the-token), the only place your app may [send people back to](/docs/explanation/sign-in/#why-a-fragment-and-a-post), and what [the session cookie](/docs/explanation/sign-in/#the-session) is limited to.
 
 ## Board
 
 | Field         | Type                                              | Default    | Effect                                                                                                                                                                                                                                                                                                                                                |
 | ------------- | ------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `url`         | `string`                                          | none       | The board's public address: its own host, such as `https://feedback.lantern.example`, or a path on an existing one, such as `https://lantern.example/feedback`. Required with `host`: it's the sign-in token's audience and the only place sign-in returns to. Writes must come from its origin. See [Where the board lives](#where-the-board-lives). |
-| `origin`      | `string`                                          | none       | The setting before `url`, for a board at the root of its host, such as `https://feedback.lantern.example`. Still accepted; set `url` or `origin`, not both.                                                                                                                                                                                           |
+| `origin`      | `string`                                          | none       | The setting before `url`, for a board at the root of its host. It still works, but can't have a path; set `url` or `origin`, not both.                                                                                                                                                                                                                |
 | `name`        | `string`                                          | required   | The product name in the header and the page title. Also the app name in "Sign in with \{app\}" unless `host.name` is set.                                                                                                                                                                                                                             |
 | `label`       | `string`                                          | none       | A quiet label beside the name, such as "Feedback". Also starts the page title.                                                                                                                                                                                                                                                                        |
 | `colorScheme` | `"system"`, `"light"` or `"dark"`                 | `"system"` | `"system"` follows the visitor's setting. `"light"` or `"dark"` forces one.                                                                                                                                                                                                                                                                           |
@@ -80,8 +74,6 @@ The address decides these things for legacy signed handoffs:
 | `appDetails`  | `boolean`                                         | `false`    | Lets your app open drafts with optional private details. Needs HTTPS, sign-in and migration `0007_private_app_details.sql`. See [Open a feedback draft with app details](/docs/guides/feedback-drafts/).                                                                                                                                              |
 | `comments`    | `false`, `"signed-in"`, `"authors"` or `"admins"` | `false`    | Who can comment on posts: anyone signed in, the post's author and the admins, or the admins only. `false` turns comments off everywhere. Needs the `0006_comments.sql` migration. See [Turn on comments](/docs/guides/comments/).                                                                                                                     |
 | `webhooks`    | `{ url, events?, secret }[]`                      | none       | Sends a signed `POST` to each URL when posts change: created, edited, a new status, hidden or unhidden, or an image's removal made final, and when comments are added, deleted, hidden or unhidden. See [Webhooks](#webhooks) and [Send webhooks](/docs/guides/webhooks/).                                                                            |
-
-Every page shows a "Powered by Cher Ami" link in its footer, which the [license](/docs/reference/license/) requires. No setting hides it. `poweredBy`, which used to turn the footer credit off, is deprecated and ignored: the board logs a warning when a config sets it, and you can remove it.
 
 `backLink` has two fields:
 
@@ -145,7 +137,7 @@ webhooks: [
 | `webhooks[].events` | `string[]` | all      | Which events to send: any of `post.created`, `post.edited`, `post.status_changed`, `post.hidden`, `post.unhidden` and `image.removed`. Left out, every event, including ones added later.                                    |
 | `webhooks[].secret` | `string`   | required | The name of the environment variable (a Worker secret on Cloudflare) holding the signing secret, such as `"CHERAMI_WEBHOOK_SECRET"`. Never the secret itself. The secret is `whsec_` and at least 24 random bytes in base64. |
 
-The secret lives where `CHERAMI_SECRET` does: `wrangler secret put` on Cloudflare, `.dev.vars` for `wrangler dev`, and an environment variable on a Node server or Vercel, which `serve` and `createFunction` read. A board you serve with `createHandler` gets it from the `env` you pass with its inputs, such as `env: process.env`. A missing or unusable secret stops the board when it starts, naming the webhook; see [Errors](/docs/guides/webhooks/#errors) in the guide.
+[Send webhooks](/docs/guides/webhooks/#add-a-webhook) shows how to set the secret on each platform. A board you serve with `createHandler` gets it from the `env` you pass with its inputs, such as `env: process.env`. A missing or unusable secret stops the board when it starts, naming the webhook.
 
 ## Sign-in
 
@@ -175,9 +167,9 @@ Use `oidc` for a new web board with provider sign-in, or `host` for legacy app-s
 
 `host` connects sign-in through your app. [Connect sign-in](/docs/guides/sign-in/#legacy-app-signed-handoffs) explains what your app's server does.
 
-The board checks sign-in tokens with the secret it shares with your app, `CHERAMI_SECRET`, or with your app's key pair (`host.jwksUrl`), or both. The secret is never in this file: see [CHERAMI_SECRET](#cherami_secret) below.
+The board checks sign-in tokens with the secret it shares with your app, [`CHERAMI_SECRET`](#cherami_secret), which is never in this file, or with your app's key pair (`host.jwksUrl`), [or both](/docs/explanation/sign-in/#the-secret-or-a-key-pair).
 
-A board with `host` also accepts launch links, which your app's server makes with `createLaunchUrl` to open the board already signed in from a native app. There's no field for them: they're checked with the same secret or key set, issuer and `url`, and the board shows "Signed in as \{name\}. Not you? Sign out" after one (the `launchNotice` label). See [Open the board from a native app](/docs/guides/native-app/).
+A board with `host` also accepts [launch links from a native app](/docs/guides/native-app/), with no field to set.
 
 | Field               | Type       | Default              | Effect                                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------- | ---------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -201,7 +193,7 @@ The secret the board shares with your app, for sign-in. It's an environment vari
 | Vercel                | `vercel env add CHERAMI_SECRET production`. `createFunction` reads it. Or pass `secret` to `createFunction`.   |
 | Your app's own Worker | The same `CHERAMI_SECRET` binding: `createWorker(config)` reads it from the env, as your sign-in route does.   |
 
-It must be at least 32 bytes, and it's used as it is: its characters are the key, never decoded from base64 or hex. `cherami init` makes 32 random bytes, written as 43 base64url characters. With it set and `host` in the config, the board accepts HS256 tokens signed with it. With `host.jwksUrl` (or `keys`) as well, it accepts both, each checked only its own way. A Worker that passes its own `jwtAuth({ url, host, keys })` as its `auth` adapter passes the secret there too: `secret: env.CHERAMI_SECRET`. The board never logs it or returns it from any route. An empty `CHERAMI_SECRET` counts as unset.
+It must be at least 32 bytes, and it's used as it is: its characters are the key, never decoded from base64 or hex. `cherami init` makes 32 random bytes, written as 43 base64url characters. A Worker that passes its own `jwtAuth({ url, host, keys })` as its `auth` adapter passes the secret there too: `secret: env.CHERAMI_SECRET`. An empty `CHERAMI_SECRET` counts as unset.
 
 ## Labels
 
@@ -256,7 +248,4 @@ These messages stop `cherami build` or the Worker's start. A Worker gets its bin
 | cherami: `comments` must be false, "signed-in", "authors" or "admins" (got \{value\})                                                                                              | Use one of the four values. See [Turn on comments](/docs/guides/comments/).                                                                                                              |
 | cherami: `comments` is on, but the database adapter doesn't store comments (it has no `comments`).                                                                                 | Give your database adapter `comments`, or set `comments: false`.                                                                                                                         |
 
-Two sign-in messages stop a Node server or Vercel Function when it starts; on a Worker, which gets its secrets with each request, every request fails (500) with them in its log:
-
-- "cherami: CHERAMI_SECRET is \{n\} bytes; it needs at least 32." The secret is too short. Make a new one with `node -e "console.log(crypto.randomBytes(32).toString('base64url'))"` and set it on the board and in your app.
-- "cherami: `host.jwksUrl` is missing and CHERAMI_SECRET isn't set." With `host` in the config, the board needs something to check tokens with. Set `CHERAMI_SECRET`, set `host.jwksUrl`, or pass the keys as in [Mount the board in your own Worker with a key pair](/docs/guides/sign-in/#mount-the-board-in-your-own-worker-with-a-key-pair).
+A missing or short `CHERAMI_SECRET` stops the board too: see [The board doesn't start](/docs/guides/sign-in/#the-board-doesnt-start).
