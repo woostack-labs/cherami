@@ -6,13 +6,12 @@
 // It builds the board's files, migrates a new libSQL file or that Postgres database, and runs
 // server.ts at each location in ../demo-host/location-checks.ts, which has the checks.
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { signInHandler } from "cherami/host";
-import { check, checkBoard, LOCATIONS, run, untilUp } from "../demo-host/location-checks.ts";
+import { check, checkBoard, LOCATIONS, run, stop, untilUp } from "../demo-host/location-checks.ts";
 
 const PORT = process.env.CHERAMI_SMOKE_PORT ?? "8790";
 const server = `http://localhost:${PORT}`;
@@ -42,11 +41,10 @@ try {
       stdio: "inherit",
     });
     try {
-      await untilUp(server);
+      await untilUp(server, board);
       await checkBoard({ server, boardUrl, lanternOrigin, secret, signInHandler });
     } finally {
-      board.kill("SIGTERM");
-      await once(board, "exit");
+      await stop(board);
     }
   }
   console.log("smoke: the Node host works, at its own host and at a path");

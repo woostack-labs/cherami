@@ -6,13 +6,12 @@
 // It runs the board at each location in location-checks.ts, which has the checks. `wrangler dev`
 // answers every path on one port, so requests arrive at the board's full path, as a route sends them.
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { signInHandler } from "cherami/host";
-import { check, checkBoard, LOCATIONS, run, untilUp } from "./location-checks.ts";
+import { check, checkBoard, LOCATIONS, run, stop, untilUp } from "./location-checks.ts";
 
 const PORT = 8795;
 const server = `http://127.0.0.1:${PORT}`;
@@ -45,11 +44,10 @@ for (const boardUrl of LOCATIONS) {
     { cwd: app, env, stdio: "inherit", detached: true },
   );
   try {
-    await untilUp(server);
+    await untilUp(server, wrangler);
     await checkBoard({ server, boardUrl, lanternOrigin, secret, signInHandler });
   } finally {
-    process.kill(-wrangler.pid!, "SIGTERM");
-    await once(wrangler, "exit");
+    await stop(wrangler, -wrangler.pid!);
     rmSync(persist, { recursive: true, force: true });
   }
 }

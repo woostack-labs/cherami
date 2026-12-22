@@ -9,13 +9,12 @@
 // serves the output locally (serve-output.ts). What those routes answer for the static files must
 // match Workers static assets (Miniflare). Turso is stood in for by libSQL's own server, sqld.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { signInHandler } from "cherami/host";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { check, checkBoard, LOCATIONS, run, untilUp } from "../demo-host/location-checks.ts";
+import { check, checkBoard, LOCATIONS, run, stop, untilUp } from "../demo-host/location-checks.ts";
 
 // libSQL's server, sqld 0.24.33, pinned by digest.
 const SQLD =
@@ -36,11 +35,10 @@ async function served(env: NodeJS.ProcessEnv, use: (log: () => string) => Promis
     });
   }
   try {
-    await untilUp(server);
+    await untilUp(server, child);
     await use(() => log);
   } finally {
-    child.kill("SIGTERM");
-    await once(child, "exit");
+    await stop(child);
   }
 }
 

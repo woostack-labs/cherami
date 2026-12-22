@@ -9,8 +9,8 @@
 //
 // Release tags point at a release commit: the released main commit plus the built package in
 // dist/ and a package.json for installing (`pnpm add github:woostack-labs/cherami#v1.2.3`). Main
-// never holds build output. The tag-triggered workflow (.github/workflows/release.yml) runs the
-// same checks on a GitHub-hosted runner as an independent check of the tag; this script is how a
+// never holds build output. The tag-triggered workflow (.github/workflows/release.yml) rebuilds
+// the package and compares it with the tag, but doesn't rerun the checks; this script is how a
 // release happens.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -76,7 +76,7 @@ function release(publish: boolean) {
     fail("gh isn't signed in (gh auth login)");
   }
 
-  // The same checks as the release workflow, then the build.
+  // The checks, then the build.
   run("pnpm", "install", "--frozen-lockfile");
   run("pnpm", "check");
   run("pnpm", "--filter", "cherami-landing", "build");

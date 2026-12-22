@@ -4,8 +4,9 @@
 // own host and at a path of an existing site. The package's tests cover what the board does; these
 // check that it does it as built and served by each platform: the page, a sign-in and its cookie, a
 // post in the real database, /mcp, and the board in headless Chrome at its real https address.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request as forward, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer } from "node:https";
@@ -31,13 +32,23 @@ export function run(command: string, args: string[], cwd: string, env: NodeJS.Pr
   return result.stdout + result.stderr;
 }
 
-/** Waits up to 60 seconds for `url` to answer at all. */
-export async function untilUp(url: string) {
+const exited = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null;
+
+/** Waits up to 60 seconds for `url` to answer at all, unless the `server` that should answer exits. */
+export async function untilUp(url: string, server?: ChildProcess) {
   for (let tries = 0; tries < 300; tries++) {
+    if (server && exited(server)) throw new Error("smoke: the server exited while starting; its error is above");
     if (await fetch(url).catch(() => null)) return;
     await new Promise((wait) => setTimeout(wait, 200));
   }
   throw new Error(`smoke: nothing answers at ${url}`);
+}
+
+/** Stops a server, or its process group when `pid` is negative, unless it has already exited. */
+export async function stop(server: ChildProcess, pid = server.pid!) {
+  if (exited(server)) return;
+  process.kill(pid, "SIGTERM");
+  await once(server, "exit");
 }
 
 /** The board at `boardUrl`, with automatic sign-in on, answering at its full path on `server`. */

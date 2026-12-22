@@ -48,7 +48,7 @@ Changes collect in [CHANGELOG.md](https://github.com/woostack-labs/cherami/blob/
 For maintainers of the Cher Ami repository.
 
 1. On a branch, set `version` in `packages/cherami/package.json`, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, and update the version in the README's install line. Merge it to `main`. The landing page and the docs' install lines read the version from the package.
-2. On an up-to-date `main`, run:
+2. Wait for CI to pass on `main`. `pnpm release` doesn't check that, and it skips the Postgres tests unless `CHERAMI_TEST_POSTGRES_URL` is set. Then, on an up-to-date `main`, run:
 
    ```sh
    pnpm release
@@ -67,4 +67,4 @@ For maintainers of the Cher Ami repository.
 | `pnpm release --no-publish` | Everything up to the local tag; pushes nothing. Delete the tag with `git tag -d vX.Y.Z`. |
 | `pnpm release notes vX.Y.Z` | Prints a version's notes from the changelog.                                             |
 
-A pushed `v*.*.*` tag also starts `.github/workflows/release.yml`, which checks the tag, rebuilds the package and compares it with the tag's `dist/`, and creates the GitHub release only if it doesn't exist yet. CI has already run the checks on the released commit. `pnpm release` is still how a release happens.
+A pushed `v*.*.*` tag also starts `.github/workflows/release.yml`, which checks the tag, rebuilds the package and compares it with the tag's `dist/`, and creates the GitHub release only if it doesn't exist yet. It doesn't rerun the checks. `pnpm release` is still how a release happens.

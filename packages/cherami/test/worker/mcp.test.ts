@@ -399,6 +399,16 @@ describe("/mcp", () => {
     expect((await post("198.51.100.8")).status).toBe(200);
   });
 
+  it("answers with no-store, so no cache keeps the board's posts", async () => {
+    const response = await fetchApp(`${ORIGIN}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("refuses other sites' pages, other methods and batches", async () => {
     const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
     const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });

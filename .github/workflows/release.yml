@@ -3,8 +3,8 @@ name: Release
 # Runs when a version tag is pushed. Tags come from `pnpm release`, which runs the checks, commits the
 # built package (dist/) on the tag, pushes it and creates the GitHub release itself (see "Cutting a
 # release" in the docs' Releases page). This verifies the tag: it's a release commit, and a fresh
-# build of its source commit is the same as its dist/. CI ran the checks on that commit when it
-# reached main. It creates the release only if `pnpm release` couldn't after pushing the tag.
+# build of its source commit is the same as its dist/. It doesn't rerun the checks: CI runs them on
+# main. It creates the release only if `pnpm release` couldn't after pushing the tag.
 on:
   push:
     tags: ["v*.*.*"]
