@@ -34,10 +34,6 @@ import type { WebhookComment, WebhookEventType } from "../host/webhook";
 const isSort = (value: string): value is Sort => (SORTS as readonly string[]).includes(value);
 const isStatus = (value: string): value is Status => (STATUSES as readonly string[]).includes(value);
 
-export type { Platform } from "./app-request";
-
-export { underBasePath } from "./board-request";
-
 /**
  * The board's routes, on any platform: a standard Request in, a Response out. Platform entries
  * (`createHandler` in ./handler.ts, `createApp` below for Workers) pass the board's inputs and

@@ -7,14 +7,13 @@ const DAY = 86_400_000;
 
 /** `__Host-` pins the cookie to this exact host, over HTTPS, for every path. */
 export const SESSION_COOKIE = "__Host-cherami_session";
-/**
- * A board under a path keeps its session to that path. `__Host-` requires `Path=/`, which would
- * send the board's session with every request to the rest of the site, so it's `__Secure-`
- * instead: HTTPS only, and `Path` set to the board's path with a trailing slash.
- */
-export const PATH_SESSION_COOKIE = "__Secure-cherami_session";
 
-/** The session cookie's name and `Path` for a board at `basePath` ("" at the root of its host). */
+/**
+ * The session cookie's name and `Path` for a board at `basePath` ("" at the root of its host). A
+ * board under a path keeps its session to that path. `__Host-` requires `Path=/`, which would send
+ * the board's session with every request to the rest of the site, so it's `__Secure-` instead:
+ * HTTPS only, and `Path` set to the board's path with a trailing slash.
+ */
 export const sessionScope = (basePath = "", tag?: string) =>
   cookieScope(tag ? `cherami_session_${tag}` : "cherami_session", basePath);
 /** Sessions last 30 days and are renewed while in use, once less than half is left. */

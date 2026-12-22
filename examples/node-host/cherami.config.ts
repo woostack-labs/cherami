@@ -5,7 +5,7 @@ import { defineConfig } from "cherami/config";
 // The "Lantern" example host's board, on a Node server. The brand files are the demo host's.
 // `url` is the board's public address: behind a proxy, the address people type, not the server's.
 // It's read from BOARD_URL: the CI smoke test (smoke.ts) runs the board at its own host and at a
-// path, and a stand-in Lantern for sign-in on port 8791. Lantern and the board share a secret,
+// path. Lantern and the board share a secret,
 // CHERAMI_SECRET in the environment of both; it's never in this file.
 export default defineConfig({
   url: process.env.BOARD_URL ?? "http://localhost:8790",
@@ -16,12 +16,10 @@ export default defineConfig({
   backLink: { label: "Back to Lantern", href: "http://localhost:8791/" },
   theme: "../demo-host/theme.css",
   customCss: "../demo-host/custom.css",
-  appDetails: process.env.APP_DETAILS_DEMO === "on",
   host: {
     signInUrl: `${process.env.LANTERN_URL ?? "http://localhost:8791"}/sign-in?return_to={returnTo}`,
     adminUserIds: ["lantern-admin"],
-    // Off, as on a board set up before it existed; the smoke test also runs it on (AUTO_SIGN_IN=on),
-    // with Lantern at LANTERN_URL.
+    // The smoke test turns it on, with Lantern at LANTERN_URL.
     autoSignIn: process.env.AUTO_SIGN_IN === "on",
   },
   // Image uploads, in an S3-compatible bucket, when server.ts has one (S3_BUCKET).

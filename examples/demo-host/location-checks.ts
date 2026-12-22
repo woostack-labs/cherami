@@ -1,511 +1,204 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-// In this repository only: what the example hosts' smoke tests share to run one board at two
-// locations, changing only its `url` and its route: its own host, and a path of an existing site.
-// At a path, nothing may reach the root of the host. `strayUrls` reads a page for root URLs, and
-// `crawl` loads the board in headless Chrome through a proxy that records every request it makes.
-// `checkAutoSignIn` loads it at its real https address, beside a stand-in Lantern, for the
-// automatic sign-in round trip.
+// In this repository only: what every example host's smoke test checks on its running board, at its
+// own host and at a path of an existing site. The package's tests cover what the board does; these
+// check that it does it as built and served by each platform: the page, a sign-in and its cookie, a
+// post in the real database, /mcp, and the board in headless Chrome at its real https address.
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer, request as forward, type IncomingMessage, type ServerResponse } from "node:http";
-import { createServer as createHttpsServer } from "node:https";
+import { request as forward, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { signInHandler } from "cherami/host";
 
-/** The two locations every smoke test runs the board at. */
+/** The two locations every smoke test runs the board at, changing only its `url` and its route. */
 export const LOCATIONS = ["https://feedback.example.test", "https://example.test/feedback"] as const;
 
-/** The location's origin and base path ("" at the root of a host), as the board reads its `url`. */
-export function parseUrl(url: string) {
-  const { origin, pathname } = new URL(url);
-  return { url, origin, basePath: pathname.replace(/\/+$/, "") };
+export function check(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(`smoke: ${message}`);
+  console.log(`ok - ${message}`);
 }
 
-/** The URLs in a page's src and href attributes that start at the root of the host but aren't under the board. */
-export function strayUrls(html: string, basePath: string): string[] {
-  const urls = [...html.matchAll(/\s(?:src|href)="([^"]*)"/g)].map((match) => match[1]!);
-  return urls.filter((url) => !/^[a-z]+:|^#/i.test(url) && !url.startsWith(`${basePath}/`));
+/** Runs a command to its end and returns what it printed. */
+export function run(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env) {
+  const result = spawnSync(command, args, { cwd, env, encoding: "utf8" });
+  process.stdout.write(result.stdout);
+  process.stderr.write(result.stderr);
+  if (result.status !== 0) throw new Error(`smoke: ${command} ${args.join(" ")} failed`);
+  return result.stdout + result.stderr;
 }
 
-function chrome(): string {
-  const found = [
+/** Waits up to 60 seconds for `url` to answer at all. */
+export async function untilUp(url: string) {
+  for (let tries = 0; tries < 300; tries++) {
+    if (await fetch(url).catch(() => null)) return;
+    await new Promise((wait) => setTimeout(wait, 200));
+  }
+  throw new Error(`smoke: nothing answers at ${url}`);
+}
+
+/** The board at `boardUrl`, with automatic sign-in on, answering at its full path on `server`. */
+export async function checkBoard(options: {
+  server: string;
+  boardUrl: string;
+  /** The origin of the board's host.signInUrl, whose path is /sign-in. */
+  lanternOrigin: string;
+  secret: string;
+  signInHandler: typeof signInHandler;
+}) {
+  const { server, boardUrl, lanternOrigin, secret } = options;
+  const { origin, pathname } = new URL(boardUrl);
+  const basePath = pathname.replace(/\/$/, "");
+  const board = (path: string, init: RequestInit = {}) =>
+    fetch(`${server}${basePath}${path}`, { redirect: "manual", ...init });
+
+  if (basePath) {
+    const bare = await board("?sort=new");
+    check(
+      bare.status === 307 && bare.headers.get("location") === `${basePath}/?sort=new`,
+      `${basePath} redirects to ${basePath}/`,
+    );
+  }
+  const page = await board("/", { headers: { accept: "text/html" } });
+  const html = await page.text();
+  check(
+    page.status === 200 &&
+      html.includes("<title>Feedback, Lantern</title>") &&
+      html.includes(`<link rel="stylesheet" href="${basePath}/brand/theme.css">`),
+    `serves the themed page at ${boardUrl}`,
+  );
+
+  // Maya, signed in to the stand-in Lantern, signs in to the board and posts.
+  const lantern = options.signInHandler({
+    boardUrl,
+    secret,
+    getUser: () => ({ id: "lantern-maya", name: "Maya R." }),
+    signIn: () => new Response("Lantern's login", { status: 500 }),
+  });
+  const state = randomUUID();
+  const returnTo = encodeURIComponent(`${boardUrl}/?cherami_state=${state}`);
+  const back = await lantern(new Request(`${lanternOrigin}/sign-in?return_to=${returnTo}`));
+  const token = new URL(back.headers.get("location")!).hash.slice("#token=".length);
+  const post = (path: string, cookie: string, body: unknown) =>
+    board(path, {
+      method: "POST",
+      headers: { origin, cookie, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify(body),
+    });
+  const session = await post("/api/session", "", { token, state });
+  const cookie = session.headers.get("set-cookie") ?? "";
+  check(
+    session.ok &&
+      session.headers.get("cache-control") === "no-store" &&
+      cookie.startsWith(basePath ? "__Secure-cherami_session=" : "__Host-cherami_session=") &&
+      cookie.includes(`Path=${basePath}/;`),
+    `Maya signs in, with a session cookie for ${basePath}/, in a response that's never stored`,
+  );
+  const title = `Dark mode for reports ${randomUUID().slice(0, 8)}`;
+  const created = await post("/api/posts", cookie.split(";")[0]!, { title, details: "Please." });
+  check(created.status === 201, "Maya posts an idea");
+  const { id } = ((await created.json()) as { post: { id: number } }).post;
+  const listed = await post("/mcp", "", {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "list_posts", arguments: { sort: "new" } },
+  });
+  const text = await listed.text();
+  check(text.includes(title) && text.includes(`${boardUrl}/posts/${id}`), "/mcp lists it, with its address");
+
+  const deepLink = `${basePath}/posts/${id}?ref=smoke`;
+  const { seen, dom } = await openInChrome(server, `${origin}${deepLink}`, lanternOrigin, lantern);
+  const asked = seen.filter((url) => url.origin === lanternOrigin);
+  check(asked.length === 1 && asked[0]!.pathname === "/sign-in", "Chrome opens the post and asks Lantern once");
+  check(
+    seen.some((url) => `${url.pathname}${url.search}`.startsWith(`${deepLink}&cherami_state=`)),
+    "Lantern sends her back to the same page",
+  );
+  check(dom.includes("Account: Maya R.") && dom.includes(title), "the post renders with Maya signed in");
+  const stray = seen.filter((url) => url.origin !== lanternOrigin && !url.pathname.startsWith(`${basePath}/`));
+  check(stray.length === 0, `no request left the board's path${stray.map((url) => ` ${url}`).join("")}`);
+}
+
+/**
+ * Opens `url` in headless Chrome at its real https address: the board's host and Lantern's resolve to
+ * a local TLS server with a throwaway certificate, which sends the board's requests to `server` and
+ * Lantern's to `lantern`. Resolves to the URLs requested and the page Chrome ended on.
+ */
+async function openInChrome(
+  server: string,
+  url: string,
+  lanternOrigin: string,
+  lantern: (request: Request) => Promise<Response>,
+): Promise<{ seen: URL[]; dom: string }> {
+  const chrome = [
     process.env.CHROME_PATH,
     "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   ].find((path) => path && existsSync(path));
-  if (!found) throw new Error("smoke: no Chrome to load the board in; set CHROME_PATH");
-  return found;
-}
-
-/**
- * Loads `path` from `upstream` (http://localhost:<port>) in headless Chrome, through a proxy that
- * records the path of every request the page makes: the page, its files, its API calls and its
- * images. Resolves to those paths and the rendered page.
- */
-export async function crawl(upstream: string, path: string): Promise<{ paths: string[]; dom: string }> {
-  const target = new URL(upstream);
-  const paths: string[] = [];
-  const proxy = createServer((req, res) => {
-    paths.push(new URL(req.url ?? "/", "http://proxy").pathname);
-    const out = forward(
-      { host: target.hostname, port: target.port, method: req.method, path: req.url, headers: req.headers },
-      (answer) => {
-        res.writeHead(answer.statusCode ?? 502, answer.headers);
-        answer.pipe(res);
-      },
-    );
-    out.on("error", () => res.writeHead(502).end());
-    req.pipe(out);
-  });
-  await new Promise<void>((done) => proxy.listen(0, "127.0.0.1", done));
-  const profile = mkdtempSync(join(tmpdir(), "cherami-smoke-chrome-"));
-  try {
-    const { port } = proxy.address() as AddressInfo;
-    // Asynchronously: the proxy answering Chrome runs in this process.
-    const dom = await run(chrome(), [
-      "--headless=new",
-      "--disable-gpu",
-      "--no-sandbox",
-      "--no-first-run",
-      "--no-default-browser-check",
-      `--user-data-dir=${profile}`,
-      "--virtual-time-budget=15000",
-      "--dump-dom",
-      `http://127.0.0.1:${port}${path}`,
-    ]);
-    return { paths, dom };
-  } finally {
-    proxy.close();
-    proxy.closeAllConnections();
-    rmSync(profile, { recursive: true, force: true });
-  }
-}
-
-/** Headless Chrome dumping the page it ends on, with a new profile, so a new browser session. */
-async function dumpDom(url: string, flags: string[] = []): Promise<string> {
-  const profile = mkdtempSync(join(tmpdir(), "cherami-smoke-chrome-"));
-  try {
-    return await run(chrome(), [
-      "--headless=new",
-      "--disable-gpu",
-      "--no-sandbox",
-      "--no-first-run",
-      "--no-default-browser-check",
-      `--user-data-dir=${profile}`,
-      "--virtual-time-budget=15000",
-      ...flags,
-      "--dump-dom",
-      url,
-    ]);
-  } finally {
-    rmSync(profile, { recursive: true, force: true });
-  }
-}
-
-/** Forwards a request to `upstream` (http://host:port), keeping its path, and pipes the answer back. */
-function forwardTo(upstream: string, req: IncomingMessage, res: ServerResponse) {
-  const target = new URL(upstream);
-  const out = forward(
-    {
-      host: target.hostname,
-      port: target.port,
-      method: req.method,
-      path: req.url,
-      // The host as the server knows it, as a reverse proxy sends it (wrangler dev reads it).
-      headers: { ...req.headers, host: target.host },
-    },
-    (answer) => {
-      res.writeHead(answer.statusCode ?? 502, answer.headers);
-      answer.pipe(res);
-    },
-  );
-  out.on("error", () => res.writeHead(502).end());
-  req.pipe(out);
-}
-
-/** A request one of the checkAutoSignIn page loads made: its host, method, path with query, and cookies. */
-export interface Seen {
-  host: string;
-  method: string;
-  path: string;
-  cookie: string;
-}
-
-/** The stand-in Lantern for the browser: its sign-in route, as signInHandler, given who's signed in. */
-export type LanternSignIn = (request: Request) => Promise<Response>;
-
-/**
- * Loads `url` in headless Chrome at its real https address: the board's host and Lantern's resolve to
- * a local TLS server with a throwaway certificate. Board requests go to `upstream`; Lantern's go to
- * `lantern`, with Lantern's session cookie for `signedInAs`, or are cut off when `lantern` is
- * "down". Resolves to the requests made and the page Chrome ended on.
- */
-async function crawlAt(
-  upstream: string,
-  url: string,
-  options: { lanternOrigin: string; lantern: LanternSignIn | "down"; signedInAs: string | null },
-): Promise<{ seen: Seen[]; dom: string }> {
-  const dir = mkdtempSync(join(tmpdir(), "cherami-smoke-tls-"));
-  const made = spawnSync(
-    "openssl",
-    ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=example.test"].concat([
-      "-keyout",
-      join(dir, "key.pem"),
-      "-out",
-      join(dir, "cert.pem"),
-    ]),
-    { stdio: "ignore" },
-  );
+  if (!chrome) throw new Error("smoke: no Chrome to load the board in; set CHROME_PATH");
+  const dir = mkdtempSync(join(tmpdir(), "cherami-smoke-chrome-"));
+  const [key, cert] = [join(dir, "key.pem"), join(dir, "cert.pem")];
+  const subject = ["-days", "1", "-subj", "/CN=example.test", "-keyout", key, "-out", cert];
+  const made = spawnSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", ...subject]);
   if (made.status !== 0) throw new Error("smoke: openssl couldn't make a certificate");
-  const lanternHost = new URL(options.lanternOrigin).host;
-  const seen: Seen[] = [];
-  const server = createHttpsServer(
-    { key: readFileSync(join(dir, "key.pem")), cert: readFileSync(join(dir, "cert.pem")) },
-    (req, res) => {
-      const host = req.headers.host ?? "";
-      seen.push({ host, method: req.method ?? "GET", path: req.url ?? "/", cookie: req.headers.cookie ?? "" });
-      if (host !== lanternHost) return forwardTo(upstream, req, res);
-      if (options.lantern === "down") return req.socket.destroy();
-      const cookie = options.signedInAs ? `lantern_user=${options.signedInAs}` : "";
-      const request = new Request(new URL(req.url ?? "/", options.lanternOrigin), {
-        method: req.method ?? "GET",
-        headers: cookie ? { cookie } : {},
-      });
-      void options.lantern(request).then(async (response) => {
-        res.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text());
-      });
-    },
-  );
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+
+  const seen: URL[] = [];
+  const tls = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+    const asked = new URL(req.url ?? "/", `https://${req.headers.host}`);
+    // The board first asks Lantern whether it's up, with a HEAD request.
+    if (req.method !== "HEAD") seen.push(asked);
+    if (asked.origin !== lanternOrigin) return forwardTo(server, req, res);
+    void lantern(new Request(asked)).then(async (response) => {
+      res.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text());
+    });
+  });
+  await new Promise<void>((done) => tls.listen(0, "127.0.0.1", done));
   try {
-    const { port } = server.address() as AddressInfo;
-    const hosts = [...new Set([new URL(url).hostname, new URL(options.lanternOrigin).hostname])];
-    const rules = hosts.map((host) => `MAP ${host}:443 127.0.0.1:${port}`).join(", ");
-    const dom = await dumpDom(url, [`--host-resolver-rules=${rules}`, "--ignore-certificate-errors"]);
+    const { port } = tls.address() as AddressInfo;
+    const hosts = [new URL(url).hostname, new URL(lanternOrigin).hostname];
+    const child = spawn(
+      chrome,
+      [
+        "--headless=new",
+        "--disable-gpu",
+        "--no-sandbox",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--ignore-certificate-errors",
+        `--host-resolver-rules=${hosts.map((host) => `MAP ${host}:443 127.0.0.1:${port}`).join(", ")}`,
+        `--user-data-dir=${join(dir, "profile")}`,
+        "--virtual-time-budget=15000",
+        "--dump-dom",
+        url,
+      ],
+      { stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 },
+    );
+    let dom = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (dom += chunk));
+    const code = await new Promise((done) => child.once("close", done));
+    if (code !== 0) throw new Error(`smoke: Chrome exited with ${code}`);
     return { seen, dom };
   } finally {
-    server.close();
-    server.closeAllConnections();
+    tls.close();
+    tls.closeAllConnections();
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-/**
- * Automatic sign-in in a browser, for a board at `boardUrl` served by `upstream`, whose
- * `host.signInUrl` is `${lanternOrigin}/sign-in?return_to={returnTo}`. `deepLink` is a page under
- * the board (path and query) that renders `expect`. With `on`, each case is a new browser session:
- * signed in to Lantern, the page lands signed in on the same page after one redirect; signed out,
- * it shows the board signed out, never Lantern's login, and marks the session so a reload doesn't
- * go again; with Lantern down, or with a forged "not signed in", or with no JavaScript, it goes
- * nowhere. With `on` false, the board never asks Lantern anything.
- */
-export async function checkAutoSignIn(
-  check: (condition: unknown, message: string) => void,
-  options: {
-    upstream: string;
-    boardUrl: string;
-    lanternOrigin: string;
-    lantern: LanternSignIn;
-    deepLink: string;
-    expect: string;
-    on: boolean;
-  },
-) {
-  const { upstream, boardUrl, lanternOrigin, lantern, deepLink, expect } = options;
-  const { origin, basePath } = parseUrl(boardUrl);
-  const page = `${origin}${deepLink}`;
-  const load = (signedInAs: string | null, extra: { url?: string; down?: boolean } = {}) =>
-    crawlAt(upstream, extra.url ?? page, { lanternOrigin, lantern: extra.down ? "down" : lantern, signedInAs });
-  const lanternHost = new URL(lanternOrigin).host;
-  const signIns = (seen: Seen[]) => seen.filter((r) => r.host === lanternHost && r.method === "GET");
-  const signedInDom = (dom: string) => dom.includes("Account: Maya R.");
-  const signInLink = (dom: string) => dom.includes('data-ca="sign-in-link"');
-  const tried = basePath ? "__Secure-cherami_auto_sign_in=1" : "__Host-cherami_auto_sign_in=1";
-
-  if (!options.on) {
-    const { seen, dom } = await load("maya");
-    check(
-      dom.includes(expect) && signInLink(dom) && !seen.some((r) => r.host === lanternHost),
-      `with host.autoSignIn off, the board at ${boardUrl} shows signed out and asks Lantern nothing`,
-    );
-    return;
-  }
-
-  const signedIn = await load("maya");
-  const asked = signIns(signedIn.seen);
-  const back = signedIn.seen.filter(
-    (r) => r.host !== lanternHost && r.method === "GET" && r.path.includes("cherami_state="),
-  );
-  check(
-    asked.length === 1 && new URL(asked[0]!.path, lanternOrigin).searchParams.get("prompt") === "none",
-    `signed in to Lantern, opening ${deepLink} asks Lantern once, marked don't prompt`,
-  );
-  const returned = back.length === 1 ? new URL(back[0]!.path, origin) : null;
-  returned?.searchParams.delete("cherami_state");
-  check(
-    returned !== null && `${returned.pathname}${returned.search}` === deepLink,
-    `Lantern sends them back to ${deepLink}, path and query kept`,
-  );
-  check(
-    signedInDom(signedIn.dom) &&
-      signedIn.dom.includes(expect) &&
-      !signedIn.seen.some((r) => r.path.startsWith("/login")),
-    `they land signed in as Maya R. on that page, with no login screen`,
-  );
-
-  const signedOut = await load(null);
-  const afterReturn = signedOut.seen.filter((r) => r.host !== lanternHost && r.path.includes("/api/"));
-  check(
-    signIns(signedOut.seen).length === 1 && signInLink(signedOut.dom) && !signedInDom(signedOut.dom),
-    "signed out of Lantern, the board asks once and shows itself signed out",
-  );
-  check(
-    !signedOut.seen.some((r) => r.path.startsWith("/login")) && !signedOut.dom.includes("Lantern (dev stand-in)"),
-    "and never shows Lantern's login screen",
-  );
-  check(
-    afterReturn.length > 0 && afterReturn.at(-1)!.cookie.includes(tried),
-    `the browser session is marked (${tried.split("=")[0]}), so a reload doesn't go again`,
-  );
-
-  const down = await load("maya", { down: true });
-  check(
-    signIns(down.seen).length === 0 && down.dom.includes(expect) && signInLink(down.dom),
-    "with Lantern unreachable, the board still loads for reading, signed out with Sign in",
-  );
-
-  const forgedUrl = `${page}${deepLink.includes("?") ? "&" : "?"}cherami_state=forged#error=login_required`;
-  const forged = await load("maya", { url: forgedUrl });
-  check(
-    signIns(forged.seen).length === 0 && forged.dom.includes(expect) && signInLink(forged.dom),
-    "a forged not signed in only stops the attempt: no redirect, the board signed out",
-  );
-
-  // A visitor or crawler without JavaScript: the server never redirects; only the page's script does.
-  const plain = await fetch(`${upstream}${deepLink}`, { redirect: "manual", headers: { accept: "text/html" } });
-  check(
-    plain.status === 200 && plain.headers.get("location") === null && (await plain.text()).includes('id="root"'),
-    "without JavaScript, the board's page is served as it is, with no redirect",
-  );
-}
-
-/** What `checkLaunch` needs from the smoke test's own `cherami/host`. */
-export interface HostHelpers {
-  createFeedbackDraftLaunch(options: {
-    boardUrl: string;
-    user: { id: string; name: string };
-    secret: string;
-    fields: { label: string; value: string }[];
-    register: (request: Request) => Promise<Response>;
-  }): Promise<string>;
-  createLaunchUrl(options: {
-    boardUrl: string;
-    user: { id: string; name: string };
-    secret: string;
-    path?: string;
-  }): Promise<string>;
-  mintHandoffToken(options: {
-    boardUrl: string;
-    user: { id: string; name: string };
-    secret: string;
-    state: string;
-  }): Promise<string>;
-}
-
-/**
- * A launch link (`createLaunchUrl`) in a browser, for the board at `boardUrl` served by `upstream`:
- * it opens `deepLink` (a page under the board that renders `expect`) signed in as Maya R. with the
- * banner, without asking Lantern anything even with automatic sign-in on; opened again, it shows
- * "Please sign in again". A path off the board opens the board's home. With `api`, over the API: a
- * launch token isn't a handoff token and the reverse, and a token for another board (another host,
- * or a sibling path) is refused. (Once per board is enough, and token exchanges are rate limited.)
- */
-export async function checkLaunch(
-  check: (condition: unknown, message: string) => void,
-  options: {
-    upstream: string;
-    boardUrl: string;
-    secret: string;
-    host: HostHelpers;
-    lanternOrigin: string;
-    lantern: LanternSignIn;
-    deepLink: string;
-    expect: string;
-    api: boolean;
-  },
-) {
-  const { upstream, boardUrl, secret, host, lanternOrigin, lantern, deepLink, expect } = options;
-  const { origin, basePath } = parseUrl(boardUrl);
-  const maya = { id: "lantern-maya", name: "Maya R." };
-  const launchUrl = (path: string, board = boardUrl) =>
-    host.createLaunchUrl({ boardUrl: board, user: maya, secret, path });
-  const pageOf = (url: string) => url.slice(0, url.indexOf("#"));
-  const tokenOf = (url: string) => url.slice(url.indexOf("#launch=") + "#launch=".length);
-  const lanternHost = new URL(lanternOrigin).host;
-
-  const page = deepLink.slice(basePath.length);
-  const url = await launchUrl(page);
-  check(pageOf(url) === `${origin}${deepLink}`, `createLaunchUrl links to ${deepLink} with the token in the fragment`);
-  const opened = await crawlAt(upstream, url, { lanternOrigin, lantern, signedInAs: "maya" });
-  const banner = (dom: string) => dom.includes('data-ca="launch-banner"');
-  check(
-    banner(opened.dom) &&
-      opened.dom.includes('<b class="ca-launch-name">Maya R.</b> Not you?') &&
-      opened.dom.includes("Account: Maya R.") &&
-      opened.dom.includes(expect),
-    `the launch link opens ${deepLink} signed in as Maya R., with "Signed in as Maya R. Not you? Sign out"`,
-  );
-  const exchanged = opened.seen.filter((r) => r.method === "POST" && r.path === `${basePath}/api/session/launch`);
-  check(exchanged.length === 1, `the page posts the token to ${basePath}/api/session/launch once`);
-  check(
-    !opened.seen.some((r) => r.host === lanternHost) && !opened.seen.some((r) => r.path.includes(tokenOf(url))),
-    "no request carries the token in its URL, and the board asks Lantern nothing on that load",
-  );
-  const again = await crawlAt(upstream, url, { lanternOrigin, lantern, signedInAs: null });
-  check(
-    again.dom.includes("Please sign in again") && !banner(again.dom) && again.dom.includes(expect),
-    'the same link opened again shows "Please sign in again", and the page still reads',
-  );
-  for (const path of [
-    "//evil.example/x",
-    "/\\evil.example",
-    "/%2F%2Fevil.example",
-    "/../other",
-    "https://evil.example/",
-  ]) {
-    check(pageOf(await launchUrl(path)) === `${boardUrl}/`, `a launch path of ${path} opens the board's home`);
-  }
-
-  if (!options.api) return;
-  const api = (path: string, body: unknown) =>
-    fetch(`${upstream}${basePath}${path}`, {
-      method: "POST",
-      headers: { origin, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  const asHandoff = await api("/api/session", { token: tokenOf(await launchUrl("/")), state: "s1" });
-  check(asHandoff.status === 401, "a launch token sent as a handoff token is refused");
-  const handoff = await host.mintHandoffToken({ boardUrl, user: maya, secret, state: "s1" });
-  check(
-    (await api("/api/session/launch", { token: handoff })).status === 401,
-    "a handoff token sent as a launch token is refused",
-  );
-  const elsewhere = basePath ? `${origin}${basePath}x` : LOCATIONS.find((location) => location !== boardUrl)!;
-  const misdirected = await api("/api/session/launch", { token: tokenOf(await launchUrl("/", elsewhere)) });
-  check(misdirected.status === 401, `a launch token for ${elsewhere} is refused`);
-
-  // These are local smoke boards, behind the same TLS boundary as the browser proxies above.
-  const draftUser = { id: "lantern-draft-smoke", name: "Lantern reporter" };
-  const help = [{ label: "App build", value: "demo-42" }];
-  const error = [{ label: "Error code", value: "DEMO-E17" }];
-  const draftUrl = (fields: typeof help) =>
-    host.createFeedbackDraftLaunch({
-      boardUrl,
-      secret,
-      user: draftUser,
-      fields,
-      register: async (request) =>
-        fetch(`${upstream}${new URL(request.url).pathname}`, {
-          method: "POST",
-          headers: request.headers,
-          body: await request.text(),
-          redirect: "manual",
-        }),
-    });
-  const helpLink = await draftUrl(help);
-  const helpOpened = await crawlAt(upstream, helpLink, { lanternOrigin, lantern, signedInAs: null });
-  check(helpOpened.dom.includes('class="ca-draft-consent"'), "Help opens a draft with the app details choice");
-  check(!helpOpened.dom.includes(help[0]!.value), "Help's app build is not shown unless someone asks to see it");
-  const errorLink = await draftUrl(error);
-  const picked = await api("/api/session/launch", { token: tokenOf(errorLink) });
-  const pickup = (await picked.json()) as { draft?: { fields: typeof error; binding: string } };
-  check(
-    picked.ok &&
-      picked.headers.get("cache-control") === "private, no-store" &&
-      JSON.stringify(pickup.draft?.fields) === JSON.stringify(error),
-    "the error draft delivers only the approved error code in the private launch response",
-  );
-  const reporterCookie = picked.headers.get("set-cookie")?.split(";")[0] ?? "";
-  const saved = await fetch(`${upstream}${basePath}/api/feedback-drafts/post`, {
-    method: "POST",
-    headers: { origin, "content-type": "application/json", cookie: reporterCookie },
-    body: JSON.stringify({
-      binding: pickup.draft?.binding,
-      includeAppDetails: true,
-      fields: error,
-      post: { title: "Sample error feedback", details: "Public comment." },
-    }),
+/** Forwards a request to `server`, keeping its path, as a reverse proxy does. */
+function forwardTo(server: string, req: IncomingMessage, res: ServerResponse) {
+  const { host, hostname, port } = new URL(server);
+  const headers = { ...req.headers, host };
+  const out = forward({ host: hostname, port, method: req.method, path: req.url, headers }, (answer) => {
+    res.writeHead(answer.statusCode ?? 502, answer.headers);
+    answer.pipe(res);
   });
-  const publicPost = await saved.text();
-  check(
-    saved.status === 201 && !publicPost.includes(error[0]!.value),
-    "the contextual post is saved without app details in the ordinary response",
-  );
-  const id = (JSON.parse(publicPost) as { post: { id: number } }).post.id;
-  const readUrl = `${upstream}${basePath}/api/admin/posts/${id}/app-details`;
-  const denied = await fetch(readUrl, { headers: { cookie: reporterCookie } });
-  check(
-    denied.status === 403 && denied.headers.get("cache-control") === "private, no-store",
-    "the author cannot read the private attachment",
-  );
-  const adminUrl = await host.createLaunchUrl({ boardUrl, secret, user: { id: "lantern-admin", name: "Ada Admin" } });
-  const adminResponse = await api("/api/session/launch", { token: tokenOf(adminUrl) });
-  const cookie = adminResponse.headers.get("set-cookie")?.split(";")[0] ?? "";
-  const retained = await fetch(readUrl, { headers: { cookie } });
-  check(
-    retained.ok &&
-      retained.headers.get("cache-control") === "private, no-store" &&
-      JSON.stringify(await retained.json()) === JSON.stringify({ fields: error }),
-    "only the current board admin can read the retained error code",
-  );
-
-  const plain = await api("/api/session/launch", { token: tokenOf(await draftUrl([])) });
-  check(
-    plain.ok && JSON.stringify(((await plain.json()) as typeof pickup).draft?.fields) === "[]",
-    "the same host helper opens a draft with no app details",
-  );
-}
-
-/** Runs a command to its end, resolving to what it printed. */
-function run(command: string, args: string[]): Promise<string> {
-  return new Promise((done, fail) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    let err = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (out += chunk));
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (err += chunk));
-    const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
-    child.on("error", fail);
-    child.on("exit", (code) => {
-      clearTimeout(timer);
-      if (code === 0) done(out);
-      else fail(new Error(`smoke: Chrome exited with ${code}: ${err.slice(-2000)}`));
-    });
-  });
-}
-
-/** Whether a page path is the board's: its base path or under it. */
-export const onBoard = (path: string, basePath: string) =>
-  basePath === "" || path === basePath || path.startsWith(`${basePath}/`);
-
-/** Checks a board's first page in a browser: it renders `expect`, and asks nothing outside the board. */
-export async function checkInBrowser(
-  check: (condition: unknown, message: string) => void,
-  upstream: string,
-  basePath: string,
-  expect: string,
-) {
-  const { paths, dom } = await crawl(upstream, `${basePath}/`);
-  check(dom.includes(expect), `the board renders in Chrome at ${basePath}/ and lists "${expect}"`);
-  check(
-    paths.some((path) => path.startsWith(`${basePath}/assets/`)) && paths.some((path) => path.includes("/api/posts")),
-    `Chrome loaded its files and its API under ${basePath}/ (${paths.length} requests)`,
-  );
-  const stray = paths.filter((path) => !onBoard(path, basePath));
-  check(stray.length === 0, `no request left the board's path${stray.length ? `: ${stray.join(", ")}` : ""}`);
+  out.on("error", () => res.writeHead(502).end());
+  req.pipe(out);
 }

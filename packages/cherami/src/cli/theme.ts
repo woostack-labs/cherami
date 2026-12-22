@@ -15,12 +15,7 @@
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 type TokenTree = { [key: string]: Json };
 
-export type MappingValue = string | number | { light: string | number; dark: string | number };
-
-export interface ThemeMapping {
-  properties: Record<string, MappingValue>;
-  contrast?: Record<string, MappingValue>;
-}
+type MappingValue = string | number | { light: string | number; dark: string | number };
 
 interface Token {
   value: Json;
