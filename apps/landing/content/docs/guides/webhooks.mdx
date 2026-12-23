@@ -119,6 +119,7 @@ Every request carries three headers: `webhook-id`, `webhook-timestamp` (seconds 
 - "Missing webhook headers": a header is missing.
 - "Webhook headers are too long": `webhook-id` is over 256 characters or `webhook-signature` over 1,024.
 - "Webhook timestamp is too old or too new": the timestamp is more than 5 minutes from your server's clock, so an old request can't be replayed.
+- "Webhook body is too long": the body is over 256 KB, more than any event the board sends.
 - "No matching webhook signature": the body was changed, or it was signed with another secret.
 
 It checks the headers before it reads the body, signs the body once, and compares that signature in constant time with at most the first 10 entries in `webhook-signature`, so a forged request costs your server no more than a real one.

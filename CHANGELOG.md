@@ -7,7 +7,8 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 ### Changed
 
 - To go back to an older version, redeploy it and leave the database migrated. The [upgrade guide](https://landing.cher-ami.workers.dev/docs/guides/upgrade/#go-back-to-an-older-version) and `cherami upgrade --to` used to say to restore the database, which deletes everything posted since the upgrade.
-- JSON request bodies are limited to 64 KB, more than the longest post needs. A longer one gets a 413 with `{ "error": "too_large", "max": 65536 }`.
+- JSON request bodies, including those sent to `/mcp`, are limited to 64 KB, more than the longest post needs. The limit applies while the body is read, and a longer one gets a 413.
+- `verifyWebhook` from `cherami/host` reads at most 256 KB, more than any event the board sends. A longer body throws `WebhookVerificationError` with "Webhook body is too long", so a receiver that follows the guide answers 401.
 
 ### Fixed
 

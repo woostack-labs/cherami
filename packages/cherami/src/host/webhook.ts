@@ -120,7 +120,7 @@ export async function signWebhook(key: Uint8Array, id: string, timestamp: number
   return `v1,${btoa(String.fromCharCode(...new Uint8Array(signature)))}`;
 }
 
-/** A webhook request that isn't from the board: a missing header, an old timestamp or a wrong signature. */
+/** A webhook request that isn't from the board: a missing header, an old timestamp, a body that's too long or a wrong signature. */
 export class WebhookVerificationError extends Error {
   override name = "WebhookVerificationError";
 }
@@ -129,6 +129,30 @@ export class WebhookVerificationError extends Error {
 const MAX_SIGNATURES = 10;
 const MAX_ID_LENGTH = 256;
 const MAX_SIGNATURE_HEADER = 1024;
+/** The most bytes read of a body: several times the largest event a board sends. */
+const MAX_BODY = 256 * 1024;
+
+/** The request's body as text, or null when it's over `MAX_BODY`. */
+async function readBody(request: Request): Promise<string | null> {
+  // As request.text() does, instead of taking a body already read for an empty one.
+  if (request.bodyUsed) throw new TypeError("cherami/host: the webhook request's body was already read");
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}
 
 /** Whether two strings are equal, taking the same time wherever they differ. */
 function sameText(a: string, b: string): boolean {
@@ -142,8 +166,8 @@ function sameText(a: string, b: string): boolean {
  * Checks that a webhook request came from your board, and returns its event. `secret` is the
  * webhook's secret (the value of the environment variable its `secret` names). It reads the
  * request's body, so pass the request as received. Throws `WebhookVerificationError` when a
- * header is missing or too long, the timestamp is more than 5 minutes from now, or no signature
- * matches: then answer 401 and ignore the request. Any Standard Webhooks library checks the same
+ * header is missing or too long, the timestamp is more than 5 minutes from now, the body is over
+ * 256 KB (more than any event), or no signature matches: then answer 401 and ignore the request. Any Standard Webhooks library checks the same
  * signatures. The headers are checked before the body is read, the body is signed once, and at
  * most the first 10 signatures in `webhook-signature` are compared, so a forged request costs
  * no more than a real one.
@@ -166,7 +190,8 @@ export async function verifyWebhook(request: Request, secret: string): Promise<W
   if (!/^\d{1,12}$/.test(timestamp) || Math.abs(Date.now() / 1000 - seconds) > TOLERANCE) {
     throw new WebhookVerificationError("Webhook timestamp is too old or too new");
   }
-  const body = await request.text();
+  const body = await readBody(request);
+  if (body === null) throw new WebhookVerificationError("Webhook body is too long");
   const expected = await signWebhook(key, id, seconds, body);
   const matched = signatures
     .split(" ")
