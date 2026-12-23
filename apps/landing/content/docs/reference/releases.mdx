@@ -47,23 +47,25 @@ Changes collect in [CHANGELOG.md](https://github.com/woostack-labs/cherami/blob/
 
 For maintainers of the Cher Ami repository.
 
-1. On a branch, set `version` in `packages/cherami/package.json`, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, and update the version in the README's install line. Merge it to `main`. The landing page and the docs' install lines read the version from the package.
-2. Wait for CI to pass on `main`. `pnpm release` doesn't check that, and it skips the Postgres tests unless `CHERAMI_TEST_POSTGRES_URL` is set. Then, on an up-to-date `main`, run:
+1. On a branch, set `version` in `packages/cherami/package.json`, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD`, update the version in the README's install line, and point `cherami-previous` in `packages/cherami/package.json` at the last release tag, which the rollback tests run. Merge it to `main`. The landing page and the docs' install lines read the version from the package.
+2. Wait for CI to pass on that `main` commit. Then, on an up-to-date `main`, run:
 
    ```sh
    pnpm release
    ```
 
-`pnpm release` refuses a dirty working tree, any branch but `main`, a `main` that differs from `origin/main`, a tag that already exists here or on `origin`, and a changelog without a dated section for the version. It then:
+`pnpm release` refuses a dirty working tree, any branch but `main`, a `main` that differs from `origin/main`, a tag that already exists here or on `origin`, and a changelog without a dated section for the version. It also refuses unless every check in the CI workflow's run on that exact commit has finished green; it doesn't rerun the tests itself. It then:
 
-1. runs `pnpm install --frozen-lockfile`, `pnpm check` and the landing page build;
+1. runs `pnpm install --frozen-lockfile`;
 2. builds the package with `pnpm build:package`, which empties `dist/` first, and refuses a build that misses an entry point or imports Node-only code into the part Workers run;
 3. commits the build on a detached release commit and tags it `vX.Y.Z`, with the changelog section as the tag message;
 4. pushes the tag and runs `gh release create` with the same notes.
 
+`pnpm release` needs `gh` signed in, with or without `--no-publish`.
+
 | Command                     | Does                                                                                     |
 | --------------------------- | ---------------------------------------------------------------------------------------- |
-| `pnpm release`              | The whole release. Needs `gh` signed in.                                                 |
+| `pnpm release`              | The whole release.                                                                       |
 | `pnpm release --no-publish` | Everything up to the local tag; pushes nothing. Delete the tag with `git tag -d vX.Y.Z`. |
 | `pnpm release notes vX.Y.Z` | Prints a version's notes from the changelog.                                             |
 
