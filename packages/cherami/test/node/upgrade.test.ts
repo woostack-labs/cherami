@@ -194,6 +194,7 @@ describe("cherami upgrade", () => {
     expect(await upgrade({ cwd: dir, check: false, to: "v0.1.0" }, io())).toBe(0);
     expect(installs.at(-1)).toEqual(["pnpm", "add", "github:woostack-labs/cherami#v0.1.0"]);
     expect(logs.at(-1)).toContain("an older version than v0.2.0");
+    expect(logs.at(-1)).toContain("leave the database migrated");
   });
 
   it("stops without a lockfile or an installed package", async () => {

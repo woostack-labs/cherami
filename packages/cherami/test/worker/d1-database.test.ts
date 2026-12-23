@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import { env } from "cloudflare:test";
+import { d1Database as previousDatabase } from "cherami-previous";
 import { describe, expect, it } from "vitest";
 import { d1Database, sqlDatabase, type SqlDatabase } from "../../src/worker/d1";
 import { IMAGE_UPLOAD_TTL, InvalidImages } from "../../src/worker/database";
 import { appDetailsContract } from "./app-details-contract";
 import { databaseContract } from "./database-contract";
 import { oidcStorageContract } from "./oidc-storage-contract";
+import { rollbackContract } from "./rollback-contract";
 
 const TABLES = [
   "oidc_transactions",
@@ -28,6 +30,7 @@ async function fresh() {
   await env.DB.prepare("UPDATE cherami_auth_store SET binding = NULL WHERE id = 1").run();
   return {
     db: d1Database(env.DB),
+    previous: previousDatabase(env.DB),
     deletePost: async (id: number) => {
       await env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(id).run();
     },
@@ -42,6 +45,7 @@ async function fresh() {
 databaseContract("D1", fresh);
 appDetailsContract("D1", fresh);
 oidcStorageContract(fresh);
+rollbackContract("D1", fresh);
 
 // The SQLite adapter checks images, then writes the post in one batch. A prune claiming an image
 // between the two makes the batch's guard roll it back; the post is still refused with
