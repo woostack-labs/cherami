@@ -7,7 +7,7 @@ Open a draft from Help, an error screen, or another feedback entry. People can i
 
 ## Turn it on
 
-Use matching board and `cherami/host` versions with [sign-in connected](/docs/guides/sign-in/). [Apply](/docs/guides/upgrade/) `0007_private_app_details.sql`, then set `appDetails: true` in `cherami.config.ts`. D1, libSQL and Postgres support it; custom adapters need the [optional capability](/docs/reference/adapters/#private-app-details). Exclude request and response bodies and database parameters from logs, error reports, analytics and caches (including proxies and service workers).
+Use Cher Ami v0.9.0 or later, the same version for the board and `cherami/host`, with [sign-in connected](/docs/guides/sign-in/). [Apply](/docs/guides/upgrade/) `0007_private_app_details.sql`, then set `appDetails: true` in `cherami.config.ts`. D1, libSQL and Postgres support it; custom adapters need the [optional capability](/docs/reference/adapters/#private-app-details). Exclude request and response bodies and database parameters from logs, error reports, analytics and caches (including proxies and service workers).
 
 ## Open the draft
 
