@@ -48,32 +48,50 @@ beforeAll(async () => {
 });
 afterAll(() => client.close());
 
+/** A body of 1 MB in chunks, so with no Content-Length, and how much of it was read. */
+function streamed() {
+  const read = { sent: 0, canceled: false };
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      read.sent += CHUNK;
+      controller.enqueue(new Uint8Array(CHUNK).fill(0x20));
+      if (read.sent >= 64 * CHUNK) controller.close();
+    },
+    cancel() {
+      read.canceled = true;
+    },
+  });
+  return { body, read };
+}
+
+/** It stops at the chunk that passes the limit; the stream may have one more ready. */
+function expectStopped(read: { sent: number; canceled: boolean }) {
+  expect(read.sent).toBeLessThanOrEqual(6 * CHUNK);
+  expect(read.canceled).toBe(true);
+}
+
 describe("JSON request bodies", () => {
   it.each([
     ["POST", "/api/session"],
+    ["POST", "/api/session/launch"],
     ["POST", "/api/posts"],
     ["PATCH", "/api/posts/1"],
     ["POST", "/api/posts/1/comments"],
     ["PATCH", "/api/comments/1"],
   ])("are limited to 64 KB, with no Content-Length: %s %s", async (method, path) => {
-    let sent = 0;
-    let canceled = false;
-    const body = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        sent += CHUNK;
-        controller.enqueue(new Uint8Array(CHUNK).fill(0x20));
-        if (sent >= 64 * CHUNK) controller.close();
-      },
-      cancel() {
-        canceled = true;
-      },
-    });
+    const { body, read } = streamed();
     const response = await send(method, path, body);
     expect(response.status).toBe(413);
     expect(await response.json()).toEqual({ error: "too_large", max: 65_536 });
-    // It stops at the chunk that passes the limit; the stream may have one more ready.
-    expect(sent).toBeLessThanOrEqual(6 * CHUNK);
-    expect(canceled).toBe(true);
+    expectStopped(read);
+  });
+
+  it("are limited to 64 KB on /mcp, with no Content-Length", async () => {
+    const { body, read } = streamed();
+    const response = await send("POST", "/mcp", body);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: { message: "Request too large." } });
+    expectStopped(read);
   });
 
   it("have room for the longest post with every character escaped", async () => {
