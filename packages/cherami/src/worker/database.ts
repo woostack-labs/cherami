@@ -2,6 +2,7 @@
 // See LICENSE for the additional term under section 7(b).
 import type { Sort, Status } from "../config/types";
 import type { AppDetailsRecords } from "./app-details";
+import type { ErasureRecords } from "./erasure";
 import type { ImageType } from "./images";
 import type { OidcStorage } from "./oidc-storage";
 import type { ModerationChange, ModerationEvent, PostDetail, PostInput, PostPage } from "./posts";
@@ -67,7 +68,7 @@ export interface Database {
   /** Adds one to a fixed-window counter and returns the new count. */
   countRequest(key: string, windowStart: number, expiresAt: number): Promise<number>;
 
-  /** Deletes expired handoff IDs, sessions and counters, a bounded number at a time. Runs after every write. */
+  /** Deletes expired handoff IDs, sessions, counters and erased people's hashes, a bounded number at a time. Runs after every write. */
   pruneExpired(now: number): Promise<void>;
 
   /**
@@ -88,6 +89,8 @@ export interface Database {
 
   /** Private app draft storage; only used when the board enables `appDetails`. */
   appDetails?: AppDetailsRecords;
+  /** Erasing one person for the host. Optional: without it, the erase route answers that it isn't supported. */
+  erasure?: ErasureRecords;
   /** Board-store isolation and one-use sign-in transactions; required only for OIDC. */
   oidc?: OidcStorage;
 }

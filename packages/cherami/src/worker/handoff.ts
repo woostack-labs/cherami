@@ -2,10 +2,11 @@
 // See LICENSE for the additional term under section 7(b).
 import { createLocalJWKSet, decodeProtectedHeader, errors, jwtVerify, type JSONWebKeySet, type JWTPayload } from "jose";
 import type { ResolvedHost } from "../config/types";
-import { InvalidHandoff, SignInUnavailable, type AuthAdapter, type Handoff, type Launch } from "./auth";
+import { InvalidHandoff, SignInUnavailable, type AuthAdapter, type Erasure, type Handoff, type Launch } from "./auth";
 import { parseLocation } from "../config/location";
 import { getJwks, type KeySource } from "./jwks";
 import { DRAFT_REGISTRATION_TYPE, parseAppDetails } from "../host/app-details";
+import { ERASE_TOKEN_TYPE, MAX_ERASE_LIFETIME } from "../host/erase";
 import type { DraftRegistration } from "./app-details";
 
 /** Longest lifetime (exp - iat) a handoff token may have. */
@@ -15,7 +16,7 @@ export const MAX_LAUNCH_LIFETIME = 60;
 /** The `typ` header that marks a launch token, as `cherami/host` mints it. */
 export const LAUNCH_TOKEN_TYPE = "cherami-launch+jwt";
 /** Allowed clock difference between the host and the board, in seconds. */
-const CLOCK_SKEW = 30;
+export const CLOCK_SKEW = 30;
 const MAX_ID_LENGTH = 255;
 const MAX_NAME_LENGTH = 80;
 
@@ -56,7 +57,7 @@ interface TokenKind {
   requiredClaims: string[];
   /** Longest lifetime, in seconds. */
   maxLifetime: number;
-  purpose: "handoff" | "launch" | "draft";
+  purpose: "handoff" | "launch" | "draft" | "erase";
 }
 
 // `typ` compared as RFC 7515 says: case-insensitive, with an optional "application/" in front.
@@ -93,6 +94,10 @@ async function verifyToken(token: string, options: JwtAuthOptions, now: number, 
   if (kind.purpose === "draft" && type !== DRAFT_REGISTRATION_TYPE)
     throw new InvalidHandoff("not a draft registration");
   if (kind.purpose !== "draft" && type === DRAFT_REGISTRATION_TYPE) throw new InvalidHandoff("not a sign-in token");
+  if (kind.purpose === "erase" && type !== ERASE_TOKEN_TYPE) throw new InvalidHandoff("it isn't an erase token (typ)");
+  if (kind.purpose !== "erase" && type === ERASE_TOKEN_TYPE) {
+    throw new InvalidHandoff("an erase token can't sign anyone in");
+  }
   if (kind.purpose === "launch" && type !== LAUNCH_TOKEN_TYPE)
     throw new InvalidHandoff("it isn't a launch token (typ)");
   if (kind.purpose === "handoff" && type === LAUNCH_TOKEN_TYPE) {
@@ -166,7 +171,13 @@ export async function verifyHandoff(token: string, options: JwtAuthOptions & { n
   }
   const displayName = typeof name === "string" ? normalizeDisplayName(name) : "";
   if (!displayName) throw new InvalidHandoff("the token has no display name (name claim)");
-  return { user: { hostUserId: sub, displayName }, tokenId: jti, expiresAt: (exp + CLOCK_SKEW) * 1000, state: nonce };
+  return {
+    user: { hostUserId: sub, displayName },
+    tokenId: jti,
+    expiresAt: (exp + CLOCK_SKEW) * 1000,
+    issuedAt: Math.floor(iat * 1000),
+    state: nonce,
+  };
 }
 
 /**
@@ -194,6 +205,7 @@ export async function verifyLaunch(token: string, options: JwtAuthOptions & { no
     user: { hostUserId: sub, displayName },
     tokenId: jti,
     expiresAt: (exp + CLOCK_SKEW) * 1000,
+    issuedAt: Math.floor(iat * 1000),
     ...(payload.draft === true && Number.isSafeInteger(exp) ? { draftExpiresAt: exp * 1000 } : {}),
   };
 }
@@ -227,7 +239,30 @@ async function verifyDraftRegistration(
     !fields
   )
     throw new InvalidHandoff("invalid draft registration");
-  return { boardUrl: aud, launchId: jti, subject: sub, expiresAt: exp * 1000, fields };
+  return { boardUrl: aud, launchId: jti, subject: sub, expiresAt: exp * 1000, issuedAt: iat * 1000, fields };
+}
+
+/**
+ * Verifies an erase token minted by `erasePerson` (see `verifyToken` for the signature and shared
+ * claims): marked `typ: cherami-erase+jwt`, living 60 seconds or less, with the person's host user ID
+ * as `sub`. Single use of the jti is enforced by the board when it records the token.
+ */
+async function verifyErase(token: string, options: JwtAuthOptions, now: number): Promise<Erasure> {
+  const { sub, jti, iat, exp } = await verifyToken(token, options, now, {
+    requiredClaims: ["sub", "exp", "iat", "jti"],
+    maxLifetime: MAX_ERASE_LIFETIME,
+    purpose: "erase",
+  });
+  if (!isId(sub) || !isId(jti)) throw new InvalidHandoff("sub and jti must be short strings");
+  if (typeof iat !== "number" || typeof exp !== "number" || exp - iat > MAX_ERASE_LIFETIME) {
+    throw new InvalidHandoff(`erase tokens may live at most ${MAX_ERASE_LIFETIME} seconds`);
+  }
+  return {
+    hostUserId: sub,
+    tokenId: jti,
+    issuedAt: Math.floor(iat * 1000),
+    expiresAt: Math.ceil((exp + CLOCK_SKEW) * 1000),
+  };
 }
 
 /**
@@ -291,6 +326,7 @@ export function jwtAuth(options: JwtAuthOptions): AuthAdapter {
     verifyHandoff: (token, now) => verifyHandoff(token, { ...options, now }),
     verifyLaunch: (token, now) => verifyLaunch(token, { ...options, now }),
     verifyDraftRegistration: (token, now) => verifyDraftRegistration(token, options, now),
+    verifyErase: (token, now) => verifyErase(token, options, now),
     isAdmin: (user) => options.host.adminUserIds.includes(user.hostUserId),
   };
 }

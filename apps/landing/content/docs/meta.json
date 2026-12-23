@@ -13,6 +13,7 @@
     "guides/comments",
     "guides/mcp",
     "guides/webhooks",
+    "guides/erase-person",
     "guides/upgrade",
     "guides/node",
     "guides/vercel",

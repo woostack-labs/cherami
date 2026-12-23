@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import { Client, Pool } from "pg";
-import { afterAll, describe } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { migrate, postgresTarget } from "../../src/cli/migrate";
 import { postgresDatabase } from "../../src/worker/postgres";
 import { appDetailsContract } from "../worker/app-details-contract";
@@ -28,7 +28,7 @@ describe.skipIf(!POSTGRES_URL)("Postgres", () => {
       pool = new Pool({ connectionString: database.url, max: 10 });
     } else {
       await pool.query(
-        "TRUNCATE oidc_transactions, feedback_draft_stage, comments, post_images, users, posts, votes, handoff_tokens, sessions, rate_limits, moderation_events RESTART IDENTITY CASCADE",
+        "TRUNCATE erased_people, erased_files, oidc_transactions, feedback_draft_stage, comments, post_images, users, posts, votes, handoff_tokens, sessions, rate_limits, moderation_events RESTART IDENTITY CASCADE",
       );
       await pool.query("ALTER TABLE post_app_details DROP CONSTRAINT IF EXISTS refuse_app_details");
       await pool.query("UPDATE cherami_auth_store SET binding = NULL WHERE id = 1");
@@ -54,4 +54,32 @@ describe.skipIf(!POSTGRES_URL)("Postgres", () => {
   databaseContract("Postgres", fresh);
   appDetailsContract("Postgres", fresh);
   oidcStorageContract(fresh);
+
+  it("makes an older sign-in wait for an erase under way, and refuses it", async () => {
+    const { db, count } = await fresh();
+    const maya = { hostUserId: "lantern-maya", displayName: "Maya R." };
+    const id = await db.upsertUser(maya, 1000);
+    // Holds the erase halfway: it has remembered Maya but not committed, so nobody else sees that yet.
+    const holder = await pool!.connect();
+    const waiting = async (n: number) => {
+      const locks = "SELECT COUNT(DISTINCT pid)::int AS n FROM pg_locks WHERE NOT granted";
+      await expect.poll(async () => (await pool!.query(locks)).rows[0].n).toBeGreaterThanOrEqual(n);
+    };
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [id]);
+      const person = { hostUserId: maya.hostUserId, personHash: "hash", actorName: "Admin" };
+      const erasing = db.erasure!.erase({ ...person, erasedAt: 2000, expiresAt: 3000 });
+      await waiting(1);
+      const signIn = db.erasure!.signIn(maya, { personHash: "hash", issuedAt: 1500 }, 2000);
+      await waiting(2);
+      await holder.query("COMMIT");
+      await erasing;
+      expect(await signIn).toBeNull();
+      // Only the shared user for moderation records is left.
+      expect(await count("users")).toBe(1);
+    } finally {
+      holder.release();
+    }
+  });
 });

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import { APP_DETAILS_PRUNE_LIMIT, decodeAppDetails, type AppDetailsRecords } from "../app-details";
+import { NOT_ERASED } from "./erasure";
 import type { SqlDatabase } from "./index";
 
 const WALL_MS = "(CAST(strftime('%s', 'now') AS INTEGER) * 1000 + CAST(substr(strftime('%f', 'now'), 4) AS INTEGER))";
@@ -8,14 +9,22 @@ const WALL_MS = "(CAST(strftime('%s', 'now') AS INTEGER) * 1000 + CAST(substr(st
 export function sqliteAppDetails(db: SqlDatabase, createPost: AppDetailsRecords["createPost"]): AppDetailsRecords {
   return {
     createPost,
-    async stage({ boardUrl, launchId, subject, expiresAt, fields }) {
+    async stage({ boardUrl, launchId, subject, expiresAt, fields }, credential) {
       const result = await db
         .prepare(
           `INSERT INTO feedback_draft_stage (board_url, launch_id, subject, expires_at, fields)
-         SELECT ?, ?, ?, ?, ? WHERE ? > ${WALL_MS}
+         SELECT ?, ?, ?, ?, ? WHERE ? > ${WALL_MS}${credential ? ` AND ${NOT_ERASED}` : ""}
          ON CONFLICT (board_url, launch_id) DO NOTHING`,
         )
-        .bind(boardUrl, launchId, subject, expiresAt, JSON.stringify(fields), expiresAt)
+        .bind(
+          boardUrl,
+          launchId,
+          subject,
+          expiresAt,
+          JSON.stringify(fields),
+          expiresAt,
+          ...(credential ? [credential.personHash, credential.issuedAt] : []),
+        )
         .run();
       return result.meta.changes === 1;
     },

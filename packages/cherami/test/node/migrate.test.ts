@@ -55,7 +55,7 @@ describe("cherami migrate on libSQL", () => {
 
   it("keeps a board's record and ids through 0006, which rebuilds moderation_events for comment events", async () => {
     const before = join(tmp, "before-0006");
-    cpSync(MIGRATIONS, before, { recursive: true, filter: (path) => !/000[678]_.*\.sql$/.test(path) });
+    cpSync(MIGRATIONS, before, { recursive: true, filter: (path) => !/000[6-9]_.*\.sql$/.test(path) });
     client = createClient({ url: `file:${join(tmp, "upgrade-0006.db")}` });
     await migrate(libsqlTarget(client), before);
     await client.executeMultiple(`
@@ -143,6 +143,8 @@ describe.skipIf(!POSTGRES_URL)("cherami migrate on Postgres", () => {
       "cherami_auth_store",
       "cherami_migrations",
       "comments",
+      "erased_files",
+      "erased_people",
       "feedback_draft_stage",
       "handoff_tokens",
       "moderation_events",
@@ -172,7 +174,7 @@ describe.skipIf(!POSTGRES_URL)("cherami migrate on Postgres", () => {
 
   it("keeps a board's record through 0006 and accepts comment events", async () => {
     const before = join(tmp, "pg-before-0006");
-    cpSync(POSTGRES_MIGRATIONS, before, { recursive: true, filter: (path) => !/000[678]_.*\.sql$/.test(path) });
+    cpSync(POSTGRES_MIGRATIONS, before, { recursive: true, filter: (path) => !/000[6-9]_.*\.sql$/.test(path) });
     const { client: db } = await connect();
     await migrate(postgresTarget(db), before);
     await db.query(`

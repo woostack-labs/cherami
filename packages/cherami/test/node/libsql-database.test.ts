@@ -49,7 +49,7 @@ oidcStorageContract(() => fresh(`file:${join(dir, `board-${n++}.db`)}`));
 it("keeps old schemas and custom adapters usable off, but refuses activation without capability or schema", async () => {
   client = createClient({ url: ":memory:" });
   for (const name of readdirSync(MIGRATIONS)
-    .filter((file) => /^000[1-6]_/.test(file))
+    .filter((file) => !file.startsWith("0007_"))
     .sort()) {
     await client.executeMultiple(readFileSync(join(MIGRATIONS, name), "utf8"));
   }

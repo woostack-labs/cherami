@@ -19,6 +19,7 @@ import {
 import type { AppDetail } from "../../host/app-details";
 import { sqliteAppDetails } from "./app-details";
 import { insertPost } from "./create-post";
+import { nextId, sqliteErasure } from "./erasure";
 import { oidcStorage } from "../oidc-storage";
 import {
   excerpt,
@@ -148,7 +149,7 @@ export function sqlDatabase(db: SqlDatabase): Database {
     async upsertUser(user, now) {
       const row = await db
         .prepare(
-          `INSERT INTO users (host_user_id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)
+          `INSERT INTO users (id, host_user_id, display_name, created_at, updated_at) VALUES (${nextId("user")}, ?, ?, ?, ?)
            ON CONFLICT (host_user_id) DO UPDATE SET display_name = excluded.display_name, updated_at = excluded.updated_at
            RETURNING id`,
         )
@@ -160,6 +161,7 @@ export function sqlDatabase(db: SqlDatabase): Database {
 
     createPost: (authorId, input, now) => createPost(authorId, input, now),
     appDetails: sqliteAppDetails(db, createPost),
+    erasure: sqliteErasure(db),
 
     async setVote(postId, userId, voted, now) {
       const visible = await db.prepare("SELECT 1 AS ok FROM posts WHERE id = ? AND hidden = 0").bind(postId).first();
@@ -245,6 +247,11 @@ export function sqlDatabase(db: SqlDatabase): Database {
         db
           .prepare(
             "DELETE FROM rate_limits WHERE rowid IN (SELECT rowid FROM rate_limits WHERE expires_at < ? LIMIT 100)",
+          )
+          .bind(now),
+        db
+          .prepare(
+            "DELETE FROM erased_people WHERE rowid IN (SELECT rowid FROM erased_people WHERE expires_at < ? LIMIT 100)",
           )
           .bind(now),
       ]);
@@ -437,10 +444,10 @@ export const imageRecord = (row: ImageRow): ImageRecord => ({
   postId: row.post_id,
   hidden: row.hidden === 1,
   removed: row.removed === 1,
-  removedBy:
-    row.removed_by_host_id === null
-      ? null
-      : { hostUserId: row.removed_by_host_id, displayName: row.removed_by_name ?? "" },
+  // An empty ID is the shared user an erased admin's records move to: nobody to name.
+  removedBy: row.removed_by_host_id
+    ? { hostUserId: row.removed_by_host_id, displayName: row.removed_by_name ?? "" }
+    : null,
 });
 
 /** A post row, as both SQL dialects return it (booleans as 0 or 1). Shared with ../postgres. */

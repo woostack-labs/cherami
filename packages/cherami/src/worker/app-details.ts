@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import { parseAppDetails, type AppDetail } from "../host/app-details";
+import type { IssuedCredential } from "./erasure";
 import type { PostDetail, PostInput } from "./posts";
 
 export const APP_DETAILS_TTL = 90 * 86_400_000;
@@ -14,13 +15,18 @@ export interface DraftKey {
 
 export interface DraftRegistration extends DraftKey {
   expiresAt: number;
+  /** When the credential was issued (ms). */
+  issuedAt?: number;
   fields: AppDetail[];
 }
 
 /** Optional adapter contract; nothing in a normal post projection may describe these records. */
 export interface AppDetailsRecords {
-  /** Insert an unexpired handoff without replacing a previous registration or claim. */
-  stage(draft: DraftRegistration): Promise<boolean>;
+  /**
+   * Insert an unexpired handoff without replacing a previous registration or claim. An adapter with
+   * `erasure` also refuses one whose person was erased at or after `credential.issuedAt`.
+   */
+  stage(draft: DraftRegistration, credential?: IssuedCredential): Promise<boolean>;
   /** Atomically clear and return a matching unexpired payload, once. Null is unavailable; [] is intentional. */
   claim(draft: DraftKey, now: number): Promise<AppDetail[] | null>;
   /** Like createPost, with a nonempty sidecar committed with the post, vote and image attachments. */

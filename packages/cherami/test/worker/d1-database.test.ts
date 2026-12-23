@@ -9,6 +9,8 @@ import { databaseContract } from "./database-contract";
 import { oidcStorageContract } from "./oidc-storage-contract";
 
 const TABLES = [
+  "erased_people",
+  "erased_files",
   "oidc_transactions",
   "feedback_draft_stage",
   "comments",

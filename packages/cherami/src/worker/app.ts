@@ -6,6 +6,7 @@ import { SORTS, STATUSES, type BoardConfig, type Sort, type Status } from "../co
 import { denied, limited, noStore, readAtMost, readJson, type AppEnv } from "./app-request";
 import { STORAGE_FIX, workerInputs, type Adapters, type Env } from "./board";
 import { boardFetch, boardMiddleware, boardStorageAllowed } from "./board-request";
+import { eraseRoutes } from "./erasure";
 import { InvalidCursor, type CommentRecord, type TimelineEventRecord } from "./database";
 import { feedbackDraftRoutes, privatePath, PRIVATE_NO_STORE, pruneAppDetails } from "./feedback-drafts";
 import { renderShell } from "./html";
@@ -240,6 +241,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
         now,
       });
       await db.findSession("", now);
+      await db.erasure?.files();
       if (config.appDetails) {
         checkingPrivateSchema = true;
         await db.appDetails!.check();
@@ -256,6 +258,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
   sessionRoutes(app, pruneAfterWrite);
   oidcRoutes(app, pruneAfterWrite);
   feedbackDraftRoutes(app);
+  eraseRoutes(app, pruneAfterWrite);
 
   app.get("/api/posts", async (c) => {
     const sort = c.req.query("sort") ?? "top";

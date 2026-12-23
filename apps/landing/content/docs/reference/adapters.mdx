@@ -100,6 +100,7 @@ All of a board's storage. Routes and the web app never talk to a database direct
 | `pruneExpired(now)`                         | `Promise<void>`                         | Deletes expired token IDs, sessions and counters, a bounded number at a time. Runs after every write.                                                                                                                                                                                                                                |
 | `images`                                    | `ImageRecords`, optional                | Uploaded images' records, for boards with `images` on. An adapter without it works on every other board. See [ImageRecords](#imagerecords).                                                                                                                                                                                          |
 | `comments`                                  | `CommentRecords`, optional              | Comments, for boards with `comments` on. An adapter without it works on every other board. See [CommentRecords](#commentrecords).                                                                                                                                                                                                    |
+| `erasure`                                   | `ErasureRecords`, optional              | Erasing one person for your app. An adapter without it works on every board. See [ErasureRecords](#erasurerecords).                                                                                                                                                                                                                  |
 
 `PostQuery`, the argument to `listPosts`:
 
@@ -160,6 +161,19 @@ The built-in verifier rejects a credential that is **not a draft registration** 
 
 Only boards with `appDetails: true` need `Database.appDetails` (`AppDetailsRecords`) and auth with `verifyLaunch` and `verifyDraftRegistration`. All built-in adapters support them. Keep registration credentials separate from sign-in credentials. The storage methods stage a payload once, claim and clear it atomically, commit selected details with the new post, vote and images, and read only with a live session before expiry. Use the current data store for session checks, not a lagging replica. Keep details out of ordinary post results and logs. `prune` deletes a bounded batch; actual post deletion must also remove the attachment. See [Open a feedback draft with app details](/docs/guides/feedback-drafts/).
 
+### ErasureRecords
+
+What [erasing a person](/docs/guides/erase-person/) needs from the database. The contract suite runs its cases only for an adapter with `erasure`. An adapter with `appDetails` must also refuse `stage(draft, credential)` for a person erased at or after `credential.issuedAt`.
+
+| Method                          | Returns                   | Does                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `erase(person)`                 | `Promise<void>`           | In one transaction, deletes the person and everything of theirs, moves moderation they did on others' posts to one shared user with an empty host user ID, named `person.actorName`, and remembers `person.personHash` with `erasedAt` until `expiresAt`. Repeating it is harmless. A deleted person's or post's id is never given to a new one. |
+| `signIn(user, credential, now)` | `Promise<number \| null>` | `upsertUser` for a sign-in, or null when the person was erased at or after `credential.issuedAt`. Atomic with `erase`.                                                                                                                                                                                                                           |
+| `files()`                       | `Promise<string[]>`       | Up to 1,000 image files still to delete from file storage.                                                                                                                                                                                                                                                                                       |
+| `forgetFiles(ids)`              | `Promise<void>`           | Forgets files once they're deleted.                                                                                                                                                                                                                                                                                                              |
+
+`pruneExpired` deletes remembered people past their `expiresAt`.
+
 ## FileStorage
 
 Where uploaded images are kept, under the board's own random IDs. The board checks every file before it stores it and decides who may read it; the adapter only keeps bytes.
@@ -174,20 +188,22 @@ Where uploaded images are kept, under the board's own random IDs. The board chec
 
 Turns your app's sign-in handoff into a verified user, and says who's an admin. The board does everything after verification: single use, the user record, the session and the cookie.
 
-| Method                           | Returns            | Does                                                                                                                                                                                                   |
-| -------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `verifyHandoff(credential, now)` | `Promise<Handoff>` | Checks the credential from the return URL's `#token=` fragment. Throws `InvalidHandoff` when it's expired, forged or malformed, and `SignInUnavailable` when it can't be checked right now.            |
-| `verifyLaunch(credential, now)`  | `Promise<Launch>`  | Optional. Checks a [launch link](/docs/guides/native-app/)'s credential, from its `#launch=` fragment: a `Handoff` without `state`. Throws like `verifyHandoff`. Without it, launch links are refused. |
-| `isAdmin(user)`                  | `boolean`          | Whether a `VerifiedUser` may moderate. Asked on every request.                                                                                                                                         |
+| Method                           | Returns            | Does                                                                                                                                                                                                                                                                         |
+| -------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verifyHandoff(credential, now)` | `Promise<Handoff>` | Checks the credential from the return URL's `#token=` fragment. Throws `InvalidHandoff` when it's expired, forged or malformed, and `SignInUnavailable` when it can't be checked right now.                                                                                  |
+| `verifyLaunch(credential, now)`  | `Promise<Launch>`  | Optional. Checks a [launch link](/docs/guides/native-app/)'s credential, from its `#launch=` fragment: a `Handoff` without `state`. Throws like `verifyHandoff`. Without it, launch links are refused.                                                                       |
+| `verifyErase(credential, now)`   | `Promise<Erasure>` | Optional. Checks your app's request to [erase a person](/docs/guides/erase-person/): `{ hostUserId, tokenId, issuedAt, expiresAt }`. It must be a kind of credential no sign-in accepts, and sign-in credentials must live two minutes at most. Throws like `verifyHandoff`. |
+| `isAdmin(user)`                  | `boolean`          | Whether a `VerifiedUser` may moderate. Asked on every request.                                                                                                                                                                                                               |
 
 `Handoff`:
 
-| Field       | Type           | Meaning                                                                                                                                                      |
-| ----------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `user`      | `VerifiedUser` | `{ hostUserId, displayName }`: who your app says the person is. Nothing else is stored.                                                                      |
-| `tokenId`   | `string`       | Unique per credential. The board accepts each one once.                                                                                                      |
-| `expiresAt` | `number`       | When the credential expires, in milliseconds. Its ID is remembered until then.                                                                               |
-| `state`     | `string`       | The `cherami_state` the board put in the return URL, which your app signed into the credential. The board compares it with the tab that started the sign-in. |
+| Field       | Type               | Meaning                                                                                                                                                               |
+| ----------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`      | `VerifiedUser`     | `{ hostUserId, displayName }`: who your app says the person is. Nothing else is stored.                                                                               |
+| `tokenId`   | `string`           | Unique per credential. The board accepts each one once.                                                                                                               |
+| `expiresAt` | `number`           | When the credential expires, in milliseconds. Its ID is remembered until then.                                                                                        |
+| `issuedAt`  | `number`, optional | When the credential was issued, in milliseconds. Without it, someone just [erased](/docs/guides/erase-person/) can't sign in again until the board forgets the erase. |
+| `state`     | `string`           | The `cherami_state` the board put in the return URL, which your app signed into the credential. The board compares it with the tab that started the sign-in.          |
 
 ## Errors
 
