@@ -48,7 +48,7 @@ To go back, redeploy 0.8.0 and leave the database migrated: 0.8.0 runs on the ne
 
 Nothing is needed while `oidc` and `appDetails` are unset.
 
-- **For `appDetails`,** a database adapter adds `appDetails` (`AppDetailsRecords`): `stage`, `claim`, `createPost`, `read`, `check` and `prune`, on the tables in `0007_private_app_details.sql`. An auth adapter adds `verifyDraftRegistration`, and `verifyLaunch` if it has none. [Adapter interfaces](https://landing.cher-ami.workers.dev/docs/reference/adapters/#private-app-details) says what each must do.
+- **For `appDetails`,** a database adapter adds `appDetails` (`AppDetailsRecords`): `stage`, `claim`, `createPost`, `read`, `check` and `prune`, on the tables in `0007_private_app_details.sql`. An auth adapter adds `verifyDraftRegistration`, and `verifyLaunch` if it has none. For a launch credential with `draft: true`, `verifyLaunch` must also return `draftExpiresAt`: the credential's own expiry in milliseconds, before any clock tolerance. Without it, people are signed in but the draft never opens, and nothing says why. [Adapter interfaces](https://landing.cher-ami.workers.dev/docs/reference/adapters/#private-app-details) says what each must do.
 - **For `oidc`,** a database adapter adds `oidc`: `binding`, `bindFresh`, `claimLegacy`, `begin` and `claim`, on the tables in `0008_oidc.sql`. `begin` replaces a browser's earlier sign-in, and `claim` returns and deletes one in a single step, so a callback works once. An auth adapter can't be combined with `oidc`.
 - A board that turns either on refuses to start with an adapter that lacks it. `databaseContract` in `cherami/testing` hasn't changed and doesn't check these methods.
 
