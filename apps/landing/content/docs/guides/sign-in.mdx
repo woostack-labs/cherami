@@ -67,6 +67,12 @@ export default defineConfig({
 
 Open your actual board, select **Sign in** and use the provider normally. On return and after reload, confirm the expected board and account. Try an unapproved account: provider sign-in alone shouldn’t open the board. If you cancel, start again from the board; you don’t need to register another client. **Sign out** ends only the board session. The board doesn’t retain the provider’s tokens or continuously check eligibility at the provider.
 
+If the board says sign-in isn’t available, its log has one line with the step that failed and an error code, such as `cherami: sign-in unavailable (exchange: OAUTH_RESPONSE_BODY_ERROR)`:
+
+- `discovery`: the board couldn’t reach the provider or accept its published settings.
+- `exchange`: the provider refused the sign-in, or sent a token the board can’t accept. Check the client secret first.
+- `storage`: the board’s database failed.
+
 `cherami check` checks the board address and database. On OIDC boards it skips the legacy sign-in probes; it doesn’t verify registration, provider policy or a successful login. This path requires HTTPS discovery, authorization code flow with advertised S256 PKCE and a signed ID token for this client alone. [Google](https://developers.google.com/identity/openid-connect/openid-connect) and [Keycloak](https://www.keycloak.org/securing-apps/oidc-layers) document OIDC capabilities; live compatibility and app eligibility haven’t been verified. OAuth-only providers, public clients, anonymous access to these boards, native launch and automatic sign-in aren’t part of this path.
 
 ## Legacy app-signed handoffs
