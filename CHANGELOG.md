@@ -2,6 +2,17 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
+## [Unreleased]
+
+### Changed
+
+- To go back to an older version, redeploy it and leave the database migrated. The [upgrade guide](https://landing.cher-ami.workers.dev/docs/guides/upgrade/#go-back-to-an-older-version) and `cherami upgrade --to` used to say to restore the database, which deletes everything posted since the upgrade.
+- JSON request bodies are limited to 64 KB, more than the longest post needs. A longer one gets a 413 with `{ "error": "too_large", "max": 65536 }`.
+
+### Fixed
+
+- When OpenID Connect sign-in fails because of the provider, the client's settings or the database, the board logs one line with the step (`discovery`, `exchange` or `storage`) and an error code. It never logs a code, token or secret.
+
 ## [0.8.0] - 2026-12-13
 
 Posts can have comments now, and a post's page lists its changes among them in one timeline. Comments are off unless you turn them on with the new `comments` setting (`"signed-in"`, `"authors"` or `"admins"`); see [Turn on comments](https://landing.cher-ami.workers.dev/docs/guides/comments/). The board can also send signed webhooks about posts, images and comments to your own endpoints, with the new `webhooks` config; see [Send webhooks](https://landing.cher-ami.workers.dev/docs/guides/webhooks/). Install it with `pnpm add github:woostack-labs/cherami#v0.8.0`.
