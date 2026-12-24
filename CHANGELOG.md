@@ -2,14 +2,67 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-24
+
+OpenID Connect sign-in now works on Cloudflare boards made by `cherami init`. On 0.9.0 it failed on every one of them, with any provider, and on a board in your own Worker with a compatibility date before 2026-12-22; boards on Node and Vercel weren't affected. Your app's server can also erase one person and everything of theirs from the board, with the new `erasePerson`; see [Erase a person](https://landing.cher-ami.workers.dev/docs/guides/erase-person/). Install it with `pnpm add github:woostack-labs/cherami#v0.10.0`.
+
+Boards on 0.9.0 need no config change. Every board needs the new migration, `0009_erase_person.sql`, before it deploys, whether or not you erase anyone: signing in reads its tables. Until then `/api/health` reports `database_not_migrated`.
+
+### Upgrade from 0.9.0
+
+1. Install the new tag in the board. In the board's folder, `pnpm exec cherami upgrade` installs it and names the new migration; by hand, it's `pnpm add github:woostack-labs/cherami#v0.10.0`. Your app's server can stay on 0.9.0 unless you want `erasePerson`, which needs `cherami/host` from 0.10.0.
+2. Apply the new migration to the deployed database, then deploy. It only adds tables, and leaves your posts, votes, comments and sessions as they are.
+
+   On Cloudflare Workers (D1), in the board's folder:
+
+   ```sh
+   pnpm exec wrangler d1 migrations apply DB --remote
+   pnpm exec wrangler deploy
+   ```
+
+   (`pnpm run deploy`, the script `cherami init` writes, runs both in that order.)
+
+   On a Node server with libSQL, rebuild and migrate, then start the new version. For Turso, use its `libsql://` URL and set `DATABASE_AUTH_TOKEN` too:
+
+   ```sh
+   pnpm exec cherami build
+   DATABASE_URL=file:board.db pnpm exec cherami migrate
+   ```
+
+   On a Node server with Postgres, the same, with the database's own URL:
+
+   ```sh
+   pnpm exec cherami build
+   DATABASE_URL=postgres://user:password@host:5432/board pnpm exec cherami migrate
+   ```
+
+   On Vercel, deploy: the build command runs both.
+
+3. Check the live board: `pnpm exec cherami check <board url>`.
+
+If you added the `fetch_redirect_error` compatibility flag to `wrangler.jsonc` to get OpenID Connect sign-in working, remove it after the upgrade. The board no longer needs it, and once your compatibility date is 2026-12-22 or later, the local Workers runtime reports it as an error.
+
+A board on 0.5.0 or later can come straight to 0.10.0 with the same steps, which apply every migration it's missing. Read the upgrade notes of the versions in between.
+
+To go back, redeploy 0.9.0 and leave the database migrated: 0.9.0 runs on the new tables. If you've erased anyone, first call `erasePerson` again for every erase that threw, until it returns. 0.9.0 can't finish an erase that ended with `erase_incomplete`, so that person's image files stay in your storage until you're back on 0.10.0 and repeat the call. Then wait two and a half minutes after the last erase, because 0.9.0 doesn't check for erased people; the [guide](https://landing.cher-ami.workers.dev/docs/guides/erase-person/#what-goes-and-what-stays) says more. On 0.9.0, a Cloudflare board that uses OpenID Connect needs the `fetch_redirect_error` flag again if its compatibility date is before 2026-12-22.
+
+#### If you wrote your own adapter
+
+Nothing is needed: without the new methods your adapter keeps working, and erasing answers with a clear error. To support erasing, a database adapter adds `erasure` (`ErasureRecords`), on the tables in `0009_erase_person.sql`, and an auth adapter adds `verifyErase`. `verifyHandoff` and `verifyLaunch` then also return `issuedAt`: without it, someone just erased can't sign in again for a few minutes. If your adapters also support `appDetails`, `verifyDraftRegistration` must return `issuedAt` too, or that person can't open a draft for as long, and `stage(draft, credential)` must refuse a person erased at or after `credential.issuedAt`. `databaseContract` in `cherami/testing` checks `erasure` when your adapter has it. [Adapter interfaces](https://landing.cher-ami.workers.dev/docs/reference/adapters/#erasurerecords) says what each must do.
+
+### Fixed
+
+- **OpenID Connect sign-in on Cloudflare boards made by `cherami init`.** The board couldn't reach any provider at the compatibility date `init` writes, or at any other before 2026-12-22 in your own Worker, and its log said `sign-in unavailable (discovery: no error code)`. The board still refuses a redirect from the provider's discovery, key or token address and never follows one. ([#109](https://github.com/woostack-labs/cherami/issues/109))
+- **An image upload that is cut off no longer leaves a file without a record.** The board used to store the file first, so one cut off at the wrong moment left a file it could never find or delete. It now records the upload first, and deletes it like any other image that never made it into a post. Files left by older versions stay; [Erase a person](https://landing.cher-ami.workers.dev/docs/guides/erase-person/#image-files-it-can-leave-behind) says how to find them.
 
 ### Added
 
-- **Erase a person from the board.** `erasePerson` in `cherami/host`, called on your app's server with the person's user ID, deletes their posts with everything on them, votes, comments, images, sessions and user record. Moderation they did on other people's posts stays, shown as by Admin. It needs signed handoffs, and there's no button for it on the board. See [Erase a person](https://landing.cher-ami.workers.dev/docs/guides/erase-person/).
-- Every board needs the new migration, `0009_erase_person.sql`, before it deploys, whether or not you erase anyone: signing in reads its tables. Until then `/api/health` reports `database_not_migrated`.
-- If you wrote your own adapters: `Database.erasure`, `AuthAdapter.verifyErase` and `Handoff.issuedAt` are new and optional. Without them your adapter keeps working, and erasing answers with a clear error. The board now refuses a sign-in whose `hostUserId` is empty.
-- Older versions run on the new schema, but don't check for erased people: wait two and a half minutes after the last erase before you go back to one. The guide says more.
+- **Erase a person from the board.** `erasePerson` in `cherami/host`, called on your app's server with the person's user ID, deletes their posts with everything on them, votes, comments, images, sessions and user record. Moderation they did on other people's posts stays, shown as by Admin. It needs signed handoffs, and there's no button for it on the board.
+- For code beyond the config, new and optional: `Database.erasure`, `AuthAdapter.verifyErase`, `Handoff.issuedAt`, `Launch.issuedAt` and `DraftRegistration.issuedAt`, and a second argument, `credential`, to `AppDetailsRecords.stage`. New types: `Erasure`, `ErasedPerson`, `ErasureRecords` and `IssuedCredential` from `cherami`, and `ErasePersonOptions` from `cherami/host`.
+
+### Changed
+
+- The board refuses a sign-in whose `hostUserId` is empty.
 
 ## [0.9.0] - 2026-12-23
 

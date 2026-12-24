@@ -11,7 +11,7 @@ pnpm run deploy             # applies them to the real database, then deploys
 
 Read what `cherami upgrade` prints before you go on, especially breaking changes. It never applies migrations or deploys. If `pnpm dev` can't sign you in, [give the local board its own settings](/docs/guides/cloudflare/#1-keep-the-local-board).
 
-**Always apply the migrations before the new version starts.** It's safe to run them when there's nothing new. v0.10.0 adds `0009_erase_person.sql`, and every board needs it, even one that never erases anyone, because signing in reads its tables.
+**Always apply the migrations before the new version starts.** It's safe to run them when there's nothing new. v0.10.0 adds `0009_erase_person.sql`, and every board needs it, even one that never erases anyone, because signing in reads its tables. Until then, `/api/health` reports `database_not_migrated`.
 
 | Where the board runs | Apply the migrations with                                                  |
 | -------------------- | -------------------------------------------------------------------------- |
@@ -33,7 +33,12 @@ pnpm exec cherami upgrade --to vX.Y.Z
 
 Then deploy, and **leave the database migrated**. An older version runs on a newer database unless the changelog says otherwise. Don't restore a backup to go back: that deletes everything posted since.
 
-A board that uses OpenID Connect must stay on v0.9.0 or later. Older versions ignore that setting, so nobody could sign in and anyone could read the posts. On Cloudflare, sign-in on v0.9.0 also needs a flag in `wrangler.jsonc`, which the [changelog](https://github.com/woostack-labs/cherami/blob/main/CHANGELOG.md) names under 0.10.0.
+A board that uses OpenID Connect must stay on v0.9.0 or later. Older versions ignore that setting, so nobody could sign in and anyone could read the posts.
+
+Two things to know between v0.9.0 and v0.10.0:
+
+- **OpenID Connect on Cloudflare.** On v0.9.0, sign-in needs `"compatibility_flags": ["fetch_redirect_error"]` in `wrangler.jsonc` when `compatibility_date` is before 2026-12-22. Remove the flag when you upgrade: the board no longer needs it, and with a later date the local Workers runtime reports it as an error.
+- **Erased people.** Before you go back to v0.9.0, [finish every erase, then wait](/docs/guides/erase-person/#copies-the-board-cant-reach).
 
 ## Back up and restore
 

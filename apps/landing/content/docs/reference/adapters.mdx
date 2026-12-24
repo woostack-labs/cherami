@@ -199,7 +199,7 @@ From v0.10.0, for [erasing a person](/docs/guides/erase-person/). Boards work wi
 
 - Never give a deleted person's, post's or comment's ID to a new one, even after `comments.delete`.
 - `pruneExpired` must also delete remembered people past their `expiresAt`.
-- With `appDetails`, `stage(draft, credential)` must refuse a person erased at or after `credential.issuedAt`.
+- With `appDetails`, `stage(draft, credential)` must refuse a person erased at or after `credential.issuedAt`. Your auth adapter's `verifyDraftRegistration` must return `issuedAt` too, or someone just erased can't open a draft until the board forgets the erase.
 
 ## FileStorage
 

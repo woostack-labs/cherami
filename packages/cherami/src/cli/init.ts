@@ -24,6 +24,9 @@ export interface InitAnswers {
   signIn: { signInUrl: string; adminUserIds: string[]; jwksUrl: string | null; issuer: string | null } | null;
 }
 
+/** The Workers compatibility date init writes. The Worker tests run at it too (vitest.config.ts). */
+export const COMPATIBILITY_DATE = "2026-12-01";
+
 /** The scripts init adds to package.json: migrations always run before the board does. */
 export const INIT_SCRIPTS = {
   dev: "wrangler d1 migrations apply DB --local && wrangler dev",
@@ -149,7 +152,7 @@ export default createWorker(config);
 {
   "name": ${str(worker)},
   "main": "src/worker.ts",
-  "compatibility_date": "2026-12-01",
+  "compatibility_date": ${str(COMPATIBILITY_DATE)},
   // Copies the prebuilt UI and your brand files into dist/client before every dev and deploy.
   "build": { "command": "cherami build" },
   "assets": {

@@ -73,7 +73,9 @@ export function boardOidc(
           if (body !== undefined && !(body instanceof URLSearchParams)) {
             throw new Error("cherami: unexpected OIDC request body");
           }
-          return fetch(trusted(url), { ...options, ...(body ? { body } : {}), redirect: "error" });
+          // A redirect isn't followed, and the client accepts only a 200, so it ends the sign-in. "error"
+          // would throw on Workers before compatibility date 2026-12-22.
+          return fetch(trusted(url), { ...options, ...(body ? { body } : {}), redirect: "manual" });
         },
       });
       const metadata = result.serverMetadata();

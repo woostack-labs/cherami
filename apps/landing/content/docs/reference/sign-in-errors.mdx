@@ -22,6 +22,7 @@ A failed sign-in logs one line with the step and a code, such as `cherami: sign-
 - **`discovery`**: the board can't reach the provider, or refuses its settings.
   - Check that the discovery document has exactly your `issuer`, and lists `S256` in `code_challenge_methods_supported`.
   - Its authorization, token and key addresses must be on the issuer's origin or in `endpointOrigins`.
+  - `OAUTH_RESPONSE_IS_NOT_CONFORM` can mean that the discovery address redirects, which the board never follows. After `exchange`, the same code is about the token or key address.
   - With the [quick start](/docs/quick-start/), check that Keycloak is running and its certificate hasn't expired.
 - **`exchange`**: the provider refused the code, or the board refused its token. Check the client secret first, then `clientAuth`. The redirect URL and the client must match too.
 - **`storage`**: the database failed. Check that the migrations are applied.
