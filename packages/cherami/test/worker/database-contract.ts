@@ -450,7 +450,7 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
       it("finds live sessions with their user, extends and deletes them", async () => {
         const a = await user("h1", "Maya");
         await db.createSession({ idHash: "hash-1", userId: a, expiresAt: T0 + MINUTE }, T0);
-        expect(await db.findSession("hash-1", T0)).toEqual({
+        expect(await db.findSession("hash-1", T0)).toMatchObject({
           userId: a,
           hostUserId: "h1",
           displayName: "Maya",

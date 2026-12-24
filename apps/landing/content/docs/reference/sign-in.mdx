@@ -7,15 +7,16 @@ To set sign-in up, start with [Choose how people sign in](/docs/guides/sign-in/)
 
 ## The session
 
-Every way of signing in ends in the same kind of session.
+Every way of signing in ends in the same kind of session. How long it lasts depends on which one you use.
 
 |           | At the root of a host                | On a path, such as `/feedback`       |
 | --------- | ------------------------------------ | ------------------------------------ |
 | Cookie    | `__Host-cherami_session`             | `__Secure-cherami_session`           |
 | Sent with | Every request to the host            | Only requests under the path         |
 | Always    | `HttpOnly`, `Secure`, `SameSite=Lax` | `HttpOnly`, `Secure`, `SameSite=Lax` |
-| Lasts     | 30 days, renewed while it's used     | 30 days, renewed while it's used     |
 
+- With signed handoffs, a session lasts 30 days and renews while it's used.
+- With OpenID Connect, a session ends 30 days after sign-in and never renews, so someone who loses access at the provider can keep the board for up to 30 days. [Deleting their sessions](/docs/guides/openid-connect/#end-one-persons-access) ends it at once. v0.10.0 and earlier renewed these sessions too.
 - OpenID Connect boards add a tag for the board to the name, such as `__Host-cherami_session_<tag>`.
 - The database holds only the cookie's SHA-256 hash.
 - Every change must carry the board's own `Origin`.
@@ -26,7 +27,7 @@ Every way of signing in ends in the same kind of session.
 | For each                                                      | It stores                                                                                                  |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | Person                                                        | Their ID (your app's, or the provider's issuer and `sub`) and display name                                 |
-| Session                                                       | The cookie's hash, the person and the expiry                                                               |
+| Session                                                       | The cookie's hash, the person, the sign-in time and the expiry                                             |
 | Used token                                                    | Its ID, until it would have expired                                                                        |
 | OpenID Connect sign-in                                        | Its state, for 10 minutes or until it's used                                                               |
 | Address, for rate limits                                      | A SHA-256 hash, never the address                                                                          |

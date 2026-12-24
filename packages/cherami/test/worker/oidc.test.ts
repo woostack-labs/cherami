@@ -64,6 +64,27 @@ describe("OIDC sign-in on Workers", () => {
     });
   });
 
+  it("ends a session 30 days after sign-in however often it's used, and then asks the provider again", async () => {
+    const finished = await signIn();
+    const signedInAt = Date.now();
+    const cookie = cookies(finished);
+    const viewer = { displayName: "Rowan Vale", admin: false };
+    const clock = vi.spyOn(Date, "now");
+    try {
+      for (let day = 1; day <= 31; day++) {
+        clock.mockReturnValue(signedInAt + day * 86_400_000);
+        const visit = await send(`${url}/api/session`, cookie);
+        expect(await visit.json()).toEqual({ viewer: day < 30 ? viewer : null });
+        expect(visit.headers.get("set-cookie")).toBeNull();
+      }
+      expect((await send(`${url}/api/posts`, cookie)).status).toBe(401);
+    } finally {
+      clock.mockRestore();
+    }
+    const again = await signIn();
+    expect(await (await send(`${url}/api/session`, cookies(again))).json()).toEqual({ viewer });
+  });
+
   it.each([
     ["discovery", "/.well-known/openid-configuration", "discovery"],
     ["token", "/token", "exchange"],

@@ -6,6 +6,7 @@ import type { ActiveDraft } from "../draft-session";
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { charCount, fill, waitText } from "../format";
+import { useUnsent } from "../unsent";
 import { AppDetailFields } from "./AppDetailFields";
 import { ImageField, imageFiles, useImageUploads } from "./ImageField";
 import { Sheet } from "./Sheet";
@@ -78,7 +79,7 @@ export function PostSheet(props: {
     setWaiting(false);
     props.onClose();
   };
-  const [values, setValues] = useState({ title: "", details: "" });
+  const [values, setValues] = useUnsent(editing ? null : "post", { title: "", details: "" });
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState("");
   // Counts each message shown, so the same message again still takes focus.

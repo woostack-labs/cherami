@@ -138,6 +138,8 @@ interface Auth {
   notePageView: () => void;
   /** A write answered 401: the session ended. */
   sessionEnded: () => void;
+  /** True once the session ended on an OpenID Connect board: forms then keep their text (`useUnsent`). */
+  keepsUnsent: () => boolean;
   /**
    * An admin action answered 403: the viewer isn't an admin any more (for example, they were
    * removed from the config). Admin controls go away and a notice says why.
@@ -325,6 +327,8 @@ export function AuthProvider(props: {
     setBanner(next);
   }, []);
   const focusSignIn = useRef(false);
+  const keepUnsent = useRef(false);
+  const keepsUnsent = useCallback(() => keepUnsent.current, []);
   const [prompt, setPrompt] = useState<{ reason: "vote" | "post"; intent?: Intent } | null>(null);
   const [toastState, setToast] = useState<{ text: string; id: number; action: ToastAction | null } | null>(null);
   const pendingAttempt = useRef<Attempt | null>(null);
@@ -557,7 +561,9 @@ export function AuthProvider(props: {
       notePageView: () => {
         if (banner?.acted) changeBanner(null);
       },
+      keepsUnsent,
       sessionEnded: () => {
+        keepUnsent.current = config.signIn?.method === "oidc";
         if (config.appDetails) invalidatePrivate();
         changeBanner(null);
         setViewer(null);
@@ -588,6 +594,7 @@ export function AuthProvider(props: {
       notice,
       exchange,
       startSignIn,
+      keepsUnsent,
       labels,
       toast,
       announce,

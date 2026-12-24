@@ -44,7 +44,7 @@ An account at the provider never gives someone access on its own. Choose who get
 
 - approve the board's own client;
 - confirm that the provider can apply the app's rules to that client: membership, device and account rules, and how recently someone must have signed in;
-- accept that the board keeps its own session.
+- accept that the board keeps its own session, for up to 30 days after each sign-in.
 
 If they can't confirm all three, don't use this mode. If only the second is missing, and your app's server can check those rules itself, use [signed handoffs](/docs/guides/signed-handoffs/) instead. Two things to know first: everyone can read that board, and it keeps its own session too, so the owner must still accept that.
 
@@ -103,15 +103,18 @@ If it says sign-in isn't available, see [Sign-in problems](/docs/reference/sign-
 ## What to expect afterwards
 
 - **Sign out** ends the board's session only, not the provider's.
-- A session lasts 30 days and renews while it's used. The board drops the provider's tokens after sign-in, and doesn't ask the provider again during a session.
-- Someone who loses the app-linked claim therefore stays signed in for as long as they keep using the board. See [End one person's access](#end-one-persons-access).
+- A session ends 30 days after the sign-in that started it, however often the person visits. The board drops the provider's tokens after sign-in, and doesn't ask the provider again during a session.
+- When it ends, the board shows its sign-in page. Signing in there goes through the provider, which checks the app-linked claim again, and back to the same page. Someone still signed in at the provider usually sees only the redirects.
+- If the session ends while someone writes a post or comment, the text is back in the form once they sign in again in the same tab. Images aren't kept.
+- Someone who loses the app-linked claim can therefore keep using the board for up to 30 days after their last sign-in. Deleting their sessions ends it at once: see [End one person's access](#end-one-persons-access).
+- v0.10.0 and earlier renewed sessions while they were used, with no limit. After you upgrade, those sessions also end 30 days after their sign-in, so one that is already older ends at once.
 - Removing someone from `approvedSubjects` or `adminSubjects` takes effect on their next request after you deploy.
 - Keep the board on v0.9.0 or later. Older versions ignore `oidc`: nobody could sign in, and anyone could read the posts.
 
 ## End one person's access
 
 1. Take the access away: at the provider for an app-linked board, or in `approvedSubjects` for a standalone one. Deploy if you changed the config. For a standalone board, that's all: it takes effect on their next request.
-2. For an app-linked board, also end their sessions. Use your exact `issuer` and the person's `sub`:
+2. For an app-linked board, also delete their sessions, which ends their access at once. Otherwise it can last up to 30 days after their last sign-in. Use your exact `issuer` and the person's `sub`:
 
    ```sql title="end-access.sql"
    DELETE FROM sessions WHERE user_id IN (

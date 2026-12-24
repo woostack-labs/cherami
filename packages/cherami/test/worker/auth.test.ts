@@ -271,6 +271,17 @@ describe("sessions", () => {
     expect(await (await call("GET", "/api/session", { cookie: first.cookie })).json()).toEqual({ viewer: null });
   });
 
+  it("renews a session for as long as it's used, however long ago the sign-in was", async () => {
+    const { cookie } = await signIn();
+    const day = 86_400_000;
+    await env.DB.prepare("UPDATE sessions SET created_at = ?, expires_at = ?")
+      .bind(Date.now() - 100 * day, Date.now() + 10 * day)
+      .run();
+    const renewed = await call("GET", "/api/session", { cookie });
+    expect(renewed.headers.get("set-cookie")).toContain("Max-Age=2592000");
+    expect(await renewed.json()).toMatchObject({ viewer: { displayName: expect.any(String) } });
+  });
+
   it("renews a session past half its life, and ignores an expired one", async () => {
     const { cookie } = await signIn();
     const day = 86_400_000;
