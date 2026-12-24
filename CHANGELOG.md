@@ -2,6 +2,15 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
+## [Unreleased]
+
+### Added
+
+- **Erase a person from the board.** `erasePerson` in `cherami/host`, called on your app's server with the person's user ID, deletes their posts with everything on them, votes, comments, images, sessions and user record. Moderation they did on other people's posts stays, shown as by Admin. It needs signed handoffs, and there's no button for it on the board. See [Erase a person](https://landing.cher-ami.workers.dev/docs/guides/erase-person/).
+- Every board needs the new migration, `0009_erase_person.sql`, before it deploys, whether or not you erase anyone: signing in reads its tables. Until then `/api/health` reports `database_not_migrated`.
+- If you wrote your own adapters: `Database.erasure`, `AuthAdapter.verifyErase` and `Handoff.issuedAt` are new and optional. Without them your adapter keeps working, and erasing answers with a clear error. The board now refuses a sign-in whose `hostUserId` is empty.
+- Older versions run on the new schema, but don't check for erased people: wait two and a half minutes after the last erase before you go back to one. The guide says more.
+
 ## [0.9.0] - 2026-12-23
 
 A new web board can sign people in with OpenID Connect, straight from an identity provider, with the new `oidc` config; see [Connect sign-in](https://landing.cher-ami.workers.dev/docs/guides/sign-in/#openid-connect-for-new-web-boards). An app that signs people in to the board itself can open a feedback draft with a few private details, such as its version, that only board admins can read, with the new `appDetails` setting; see [Open a feedback draft with app details](https://landing.cher-ami.workers.dev/docs/guides/feedback-drafts/). Install it with `pnpm add github:woostack-labs/cherami#v0.9.0`.

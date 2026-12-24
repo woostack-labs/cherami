@@ -1,0 +1,84 @@
+---
+title: Erase a person
+description: Delete one person and everything of theirs from the board, from your app's server.
+---
+
+When someone deletes their account in your app, or asks you to delete their data, one call from your server erases them from the board. There's no button for it, and nobody signed in to the board can do it, admins included.
+
+## Before you start
+
+- This comes with the next release of Cher Ami. [Upgrade](/docs/guides/upgrade/) both the board and your app's `cherami/host` to it, and apply its migration, `0009_erase_person.sql`, before you deploy the board.
+- The board needs [signed handoffs](/docs/guides/sign-in/#legacy-app-signed-handoffs). An OpenID Connect board has no signing key of your app's to check the call with, so it can't erase anyone.
+- D1, libSQL and Postgres support it, with every file storage. Your own database adapter needs the [optional capability](/docs/reference/adapters/#erasurerecords), and your own auth adapter needs `verifyErase`.
+
+## Erase someone
+
+First stop signing them in from your app. If they're an admin, also take their ID out of [`host.adminUserIds`](/docs/guides/moderation/#name-the-admins) and deploy the board: the config keeps the ID until you do, and anyone who signs in with it is an admin. Then, on your server:
+
+```ts
+import { erasePerson } from "cherami/host";
+
+await erasePerson({
+  boardUrl: "https://lantern.example/feedback",
+  secret: env.CHERAMI_SECRET,
+  userId: user.id, // the ID you sign them in with
+});
+```
+
+For key-pair sign-in, pass `key` and the configured `issuer` instead of `secret`. In a Worker that also serves the board, pass the board's handler as `send`, since a Worker shouldn't fetch its own domain.
+
+It returns once everything the board has a record of is gone; [some image files](#image-files-it-can-leave-behind) may have none. **If it throws, call it again until it returns**: run it from a job that retries. A failure partway can leave image files behind, and the next call finishes them. Erasing someone twice, or someone the board never knew, is harmless.
+
+**Check:** their posts are gone from the board, and a browser they were signed in on is signed out.
+
+## What goes and what stays
+
+| Goes                                                                                | Stays                                                                    |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Their user ID, name and sessions                                                    | Everyone else's posts, votes, comments and images                        |
+| Their posts, with every vote, comment, image, private app detail and record on them | Changes they made as an admin to other people's posts, shown as by Admin |
+| Their votes, comments and images                                                    |                                                                          |
+
+"Admin" is your `labels.adminBadge`. Text other people wrote stays as it is, even where it mentions the person.
+
+The board also keeps a hash of the user ID and the time of the erase, so a sign-in link made before it can't bring the person back. It keeps them for two and a half minutes, and then until the next change anyone makes on the board. An ID that's easy to guess, such as a number or an email address, can be worked out from its hash. Someone who signs in later with a new link starts as a new person. If your server's clock is behind the board's, new links are refused until it passes the time of the erase.
+
+The board can't reach copies elsewhere:
+
+- **Webhooks:** erasing sends no event, and events your [webhook](/docs/guides/webhooks/) receivers already got stay with them. Delete those yourself, and wait a minute first: an event from just before the erase, with the person's name and ID, can still arrive about 30 seconds after it, when a delivery is retried. If the person removed someone's image as an admin less than a minute before, its `image.removed` event may not be sent.
+- **Backups:** the person stays in database and file storage backups, including D1 Time Travel, until those expire. After you restore one, erase everyone again who was erased since it was made.
+
+If you [go back to an older version](/docs/guides/upgrade/#go-back-to-an-older-version) without this feature, wait two and a half minutes after the last erase. Older versions don't check for erased people, so a sign-in link from before the erase would bring the person back. On D1 and libSQL they can also give a deleted person's, post's or comment's ID to a new one, so an old link can open something else.
+
+## Image files it can leave behind
+
+An erase can't find an image file that has no record. The board never shows such a file, but it stays in your storage. That happens in two cases:
+
+- **An upload was cut off on v0.9.0 or older,** however long ago. Those versions stored the file before they recorded it.
+- **An image was being stored at the moment of the erase,** and before that upload finished it was cut off, or the database or file storage failed.
+
+To find these files, in this order:
+
+1. Make sure no server still runs v0.9.0 or older.
+2. List the names of all the files in your storage.
+3. Then look for each name in the `id` column of the `post_images` table. With the built-in storages, a file's whole name is that ID, with no folder or prefix. Upper and lower case matter.
+
+A file with no row is one the board can't use, so you can delete it. It doesn't say whose it was. Listing the files first matters: a new upload adds its row before its file, so it always has a row by the time you look. If the storage holds anything else, such as another board's images, those files have no row here either, so leave them alone.
+
+## Troubleshooting
+
+`erasePerson` throws `cherami/host: userId must be 1 to 255 characters` when `userId` is empty or too long, and otherwise `cherami/host: the board didn't confirm the erase:` with the status and one of these:
+
+| Error                             | Cause and fix                                                                                                                                                                                                                                                                                |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `erase_incomplete`                | The database or the file storage failed. Call it again. The board's log has the reason after `cherami: erase didn't finish:`.                                                                                                                                                                |
+| `invalid_erase_token`             | The board's log has the reason after `cherami: rejected erase token:`. Most are the same as for a [refused sign-in](/docs/guides/sign-in/#please-sign-in-again). `it isn't an erase token (typ)` and `erase tokens may live at most 60 seconds` mean the token wasn't made by `erasePerson`. |
+| `erase_needs_signed_handoff`      | The board uses OpenID Connect, has no sign-in, or has its own auth adapter without `verifyErase`.                                                                                                                                                                                            |
+| `erase_not_supported_by_database` | The board's own database adapter has no `erasure`.                                                                                                                                                                                                                                           |
+| `sign_in_unavailable`             | The board couldn't fetch your key set. Check `host.jwksUrl`, and call it again.                                                                                                                                                                                                              |
+| `rate_limited`                    | More than 120 calls in a minute from one address. Call it again a minute later.                                                                                                                                                                                                              |
+| `no answer from the erase route`  | Something other than the board answered, or the board is on an older version.                                                                                                                                                                                                                |
+
+## Without cherami/host
+
+A server in another language can `POST` JSON, `{ "token": "…" }`, to `/erase-person` under the board's address. Sign the token as you sign handoffs, with the header `typ: cherami-erase+jwt` and these claims: `sub` (the user ID), `aud` (the board's `url`), `iat`, `exp` at most 60 seconds later, a unique `jti`, and `iss` if the board sets `host.issuer`. Each token works once, so sign a new one for each try. Only status 200 with `{ "erased": true }` means it's done.

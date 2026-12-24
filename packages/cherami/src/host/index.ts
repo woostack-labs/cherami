@@ -15,6 +15,8 @@ import {
   type AppDetail,
 } from "./app-details.ts";
 
+import { ERASE_PATH, ERASE_TOKEN_TYPE, MAX_ERASE_LIFETIME } from "./erase.ts";
+
 export type { AppDetail } from "./app-details.ts";
 
 export { verifyWebhook, WEBHOOK_EVENTS, WebhookVerificationError } from "./webhook.ts";
@@ -363,6 +365,46 @@ export async function createFeedbackDraftLaunch(options: FeedbackDraftLaunchOpti
     // A response, exception or URL from a transport may contain credentials or details.
     throw new Error("cherami/host: feedback draft could not be opened; check the board setup or try again");
   }
+}
+
+export type ErasePersonOptions = BoardAddress &
+  Signer & {
+    /** Your app's user ID for the person, the `user.id` you sign them in with. */
+    userId: string;
+    /** The board's `host.issuer`, when it sets one. */
+    issuer?: string;
+    /** Optional in-process board handler, when your Worker serves both the app and the board. */
+    send?: (request: Request) => Promise<Response>;
+  };
+
+/**
+ * Erases one person from the board, for good: their posts with everything on them, votes, comments,
+ * images, sessions and user record. Call only on your server. Resolves once everything is gone;
+ * if it throws, call it again until it resolves. Repeating it is harmless.
+ */
+export async function erasePerson(options: ErasePersonOptions): Promise<void> {
+  if (!isId(options.userId)) throw new TypeError("cherami/host: userId must be 1 to 255 characters");
+  const board = boardOf(options);
+  const iat = Math.floor(Date.now() / 1000);
+  const jwt = new SignJWT()
+    .setSubject(options.userId)
+    .setAudience(board.url)
+    .setIssuedAt(iat)
+    .setExpirationTime(iat + MAX_ERASE_LIFETIME)
+    .setJti(crypto.randomUUID());
+  if (options.issuer) jwt.setIssuer(options.issuer);
+  const request = new Request(`${board.url}${ERASE_PATH}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+    body: JSON.stringify({ token: await signWith(jwt, options, ERASE_TOKEN_TYPE) }),
+    redirect: "manual",
+  });
+  const response = await (options.send ? options.send(request) : fetch(request));
+  // An older board answers its page here, with a 200: only the board's own word counts.
+  const answer = (await response.json().catch(() => null)) as { erased?: unknown; error?: unknown } | null;
+  if (response.status === 200 && answer?.erased === true) return;
+  const why = typeof answer?.error === "string" ? answer.error : "no answer from the erase route";
+  throw new Error(`cherami/host: the board didn't confirm the erase: ${response.status} ${why}`);
 }
 
 /**

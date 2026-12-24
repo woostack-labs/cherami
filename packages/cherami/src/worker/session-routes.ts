@@ -3,6 +3,7 @@
 import type { Context, Hono } from "hono";
 import { limited, noStore, readJson, type AppEnv } from "./app-request";
 import { InvalidHandoff, SignInUnavailable, type Launch } from "./auth";
+import { personHash } from "./erasure";
 import { appDetailsOf, draftBinding, readCappedJson, type DraftPickup } from "./feedback-drafts";
 import { parseAppDetails } from "../host/app-details";
 import { publicViewer } from "./identity";
@@ -91,6 +92,7 @@ export function sessionRoutes(app: Hono<AppEnv>, pruneAfterWrite: (c: Context<Ap
     if (verified.tokenId.includes("\0") || verified.user.hostUserId.includes("\0")) {
       return refuse("an ID has a NUL character");
     }
+    if (!verified.user.hostUserId) return refuse("the user ID is empty");
     const user = { ...verified.user, displayName: withoutNul(verified.user.displayName) };
 
     // The first legacy identity write permanently reserves this store against fresh-board OIDC.
@@ -102,7 +104,14 @@ export function sessionRoutes(app: Hono<AppEnv>, pruneAfterWrite: (c: Context<Ap
     if (!(await db.useHandoff(verified.tokenId, verified.expiresAt))) return refuse("already used");
 
     // Only the host user ID and display name are stored; the name is refreshed on every sign-in.
-    const userId = await db.upsertUser(user, now);
+    const userId = db.erasure
+      ? await db.erasure.signIn(
+          user,
+          { personHash: await personHash(board, user.hostUserId), issuedAt: verified.issuedAt ?? 0 },
+          now,
+        )
+      : await db.upsertUser(user, now);
+    if (userId === null) return refuse("it was issued before the person was erased");
     const previous = readSessionToken(c.req.raw, c.get("board").config.basePath);
     if (previous) await db.deleteSession(await sha256(previous));
     const session = await startSession(db, userId, now);

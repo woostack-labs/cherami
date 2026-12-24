@@ -6,6 +6,7 @@ import { SORTS, STATUSES, type BoardConfig, type Sort, type Status } from "../co
 import { denied, limited, noStore, readAtMost, readJson, type AppEnv } from "./app-request";
 import { STORAGE_FIX, workerInputs, type Adapters, type Env } from "./board";
 import { boardFetch, boardMiddleware, boardStorageAllowed } from "./board-request";
+import { eraseRoutes } from "./erasure";
 import { InvalidCursor, type CommentRecord, type TimelineEventRecord } from "./database";
 import { feedbackDraftRoutes, privatePath, PRIVATE_NO_STORE, pruneAppDetails } from "./feedback-drafts";
 import { renderShell } from "./html";
@@ -240,6 +241,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
         now,
       });
       await db.findSession("", now);
+      await db.erasure?.files();
       if (config.appDetails) {
         checkingPrivateSchema = true;
         await db.appDetails!.check();
@@ -256,6 +258,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
   sessionRoutes(app, pruneAfterWrite);
   oidcRoutes(app, pruneAfterWrite);
   feedbackDraftRoutes(app);
+  eraseRoutes(app, pruneAfterWrite);
 
   app.get("/api/posts", async (c) => {
     const sort = c.req.query("sort") ?? "top";
@@ -314,13 +317,15 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     const image = checkImage(bytes);
     if (!image) return c.json({ error: "unsupported_image" }, 415, noStore);
     const id = newImageId();
-    await storage.put(id, image.bytes, { contentType: image.type });
+    // The record comes first, so an upload cut off at any point leaves nothing an erase or the prune
+    // of unattached uploads can't find. Only the answer names the ID, so no post can use it before.
     const record = { id, uploaderId: viewer.userId, type: image.type, size: image.bytes.length };
-    try {
-      await db.images.add({ ...record, width: image.width, height: image.height }, Date.now());
-    } catch (error) {
-      await storage.delete([id]).catch(() => {});
-      throw error;
+    await db.images.add({ ...record, width: image.width, height: image.height }, Date.now());
+    await storage.put(id, image.bytes, { contentType: image.type });
+    // Its uploader was erased while the file was being stored, too late for the erase to delete it.
+    if (!(await db.images.find(id))) {
+      await storage.delete([id]);
+      return c.json({ error: "sign_in_required" }, 401, noStore);
     }
     pruneAfterWrite(c);
     return c.json({ image: { id, width: image.width, height: image.height } }, 201, noStore);

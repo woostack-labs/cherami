@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import { APP_DETAILS_PRUNE_LIMIT, decodeAppDetails, type AppDetailsRecords } from "../app-details";
+import { erasedSince } from "./erasure";
 import type { PostgresQueryable } from "./index";
 
 const WALL_MS = "(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)";
@@ -12,14 +13,19 @@ export function postgresAppDetails(
 ): AppDetailsRecords {
   return {
     createPost,
-    async stage({ boardUrl, launchId, subject, expiresAt, fields }) {
-      const result = await pool.query(
-        `INSERT INTO feedback_draft_stage (board_url, launch_id, subject, expires_at, fields)
-         SELECT $1, $2, $3, $4::bigint, $5 WHERE $4::bigint > ${WALL_MS}
-         ON CONFLICT (board_url, launch_id) DO NOTHING`,
-        [boardUrl, launchId, subject, expiresAt, JSON.stringify(fields)],
-      );
-      return result.rowCount === 1;
+    async stage({ boardUrl, launchId, subject, expiresAt, fields }, credential) {
+      const insert = (client: PostgresQueryable) =>
+        client.query(
+          `INSERT INTO feedback_draft_stage (board_url, launch_id, subject, expires_at, fields)
+           SELECT $1, $2, $3, $4::bigint, $5 WHERE $4::bigint > ${WALL_MS}
+           ON CONFLICT (board_url, launch_id) DO NOTHING`,
+          [boardUrl, launchId, subject, expiresAt, JSON.stringify(fields)],
+        );
+      if (!credential) return (await insert(pool)).rowCount === 1;
+      return transaction(async (client) => {
+        if (await erasedSince(client, credential)) return false;
+        return (await insert(client)).rowCount === 1;
+      });
     },
     async claim({ boardUrl, launchId, subject }, now) {
       const match = `WHERE board_url = $1 AND launch_id = $2 AND subject = $3

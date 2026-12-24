@@ -11,6 +11,7 @@ import {
   type Database,
   type ImageRecords,
 } from "../../src/worker/database";
+import { erasureContract } from "./erasure-contract";
 
 /**
  * The database adapter contract: every adapter must pass it. An adapter's test file calls
@@ -926,6 +927,8 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
         expect((await list()).posts.map((row) => [row.id, row.commentCount])).toEqual([[other.id, 1]]);
       });
     });
+
+    erasureContract(setup);
 
     describe("housekeeping", () => {
       it("prunes only what has expired", async () => {

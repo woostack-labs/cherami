@@ -159,6 +159,7 @@ const FORWARDED_DATABASE_METHODS = [
   "countRequest",
   "pruneExpired",
   "oidc",
+  "erasure",
 ] as const;
 
 /**

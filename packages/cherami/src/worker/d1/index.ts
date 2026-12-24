@@ -19,6 +19,7 @@ import {
 import type { AppDetail } from "../../host/app-details";
 import { sqliteAppDetails } from "./app-details";
 import { insertPost } from "./create-post";
+import { keepId, nextId, sqliteErasure } from "./erasure";
 import { oidcStorage } from "../oidc-storage";
 import {
   excerpt,
@@ -148,7 +149,7 @@ export function sqlDatabase(db: SqlDatabase): Database {
     async upsertUser(user, now) {
       const row = await db
         .prepare(
-          `INSERT INTO users (host_user_id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)
+          `INSERT INTO users (id, host_user_id, display_name, created_at, updated_at) VALUES (${nextId("user")}, ?, ?, ?, ?)
            ON CONFLICT (host_user_id) DO UPDATE SET display_name = excluded.display_name, updated_at = excluded.updated_at
            RETURNING id`,
         )
@@ -160,6 +161,7 @@ export function sqlDatabase(db: SqlDatabase): Database {
 
     createPost: (authorId, input, now) => createPost(authorId, input, now),
     appDetails: sqliteAppDetails(db, createPost),
+    erasure: sqliteErasure(db),
 
     async setVote(postId, userId, voted, now) {
       const visible = await db.prepare("SELECT 1 AS ok FROM posts WHERE id = ? AND hidden = 0").bind(postId).first();
@@ -247,6 +249,11 @@ export function sqlDatabase(db: SqlDatabase): Database {
             "DELETE FROM rate_limits WHERE rowid IN (SELECT rowid FROM rate_limits WHERE expires_at < ? LIMIT 100)",
           )
           .bind(now),
+        db
+          .prepare(
+            "DELETE FROM erased_people WHERE rowid IN (SELECT rowid FROM erased_people WHERE expires_at < ? LIMIT 100)",
+          )
+          .bind(now),
       ]);
     },
 
@@ -285,8 +292,8 @@ export function sqlDatabase(db: SqlDatabase): Database {
         // The post's state is checked in the same statement, so a lock or a hide that lands first wins.
         const row = await db
           .prepare(
-            `INSERT INTO comments (post_id, author_id, body, created_at)
-             SELECT id, ?, ?, ? FROM posts WHERE id = ? AND hidden = 0 AND comments_locked = 0
+            `INSERT INTO comments (id, post_id, author_id, body, created_at)
+             SELECT ${nextId("comment")}, id, ?, ?, ? FROM posts WHERE id = ? AND hidden = 0 AND comments_locked = 0
              RETURNING id`,
           )
           .bind(authorId, body, now, postId)
@@ -296,11 +303,11 @@ export function sqlDatabase(db: SqlDatabase): Database {
 
       async delete(id, authorId) {
         // RETURNING, not the change count, which on D1 also counts the record entries deleted with it.
-        const row = await db
-          .prepare("DELETE FROM comments WHERE id = ? AND author_id = ? RETURNING id")
-          .bind(id, authorId)
-          .first();
-        return row !== null;
+        const [, deleted] = await db.batch([
+          db.prepare(keepId("comment")),
+          db.prepare("DELETE FROM comments WHERE id = ? AND author_id = ? RETURNING id").bind(id, authorId),
+        ]);
+        return deleted!.results.length === 1;
       },
 
       async setHidden(id, hidden, actorId, now) {
@@ -437,10 +444,10 @@ export const imageRecord = (row: ImageRow): ImageRecord => ({
   postId: row.post_id,
   hidden: row.hidden === 1,
   removed: row.removed === 1,
-  removedBy:
-    row.removed_by_host_id === null
-      ? null
-      : { hostUserId: row.removed_by_host_id, displayName: row.removed_by_name ?? "" },
+  // An empty ID is the shared user an erased admin's records move to: nobody to name.
+  removedBy: row.removed_by_host_id
+    ? { hostUserId: row.removed_by_host_id, displayName: row.removed_by_name ?? "" }
+    : null,
 });
 
 /** A post row, as both SQL dialects return it (booleans as 0 or 1). Shared with ../postgres. */

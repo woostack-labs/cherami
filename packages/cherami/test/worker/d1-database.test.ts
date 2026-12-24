@@ -11,6 +11,8 @@ import { oidcStorageContract } from "./oidc-storage-contract";
 import { rollbackContract } from "./rollback-contract";
 
 const TABLES = [
+  "erased_people",
+  "erased_files",
   "oidc_transactions",
   "feedback_draft_stage",
   "comments",

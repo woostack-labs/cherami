@@ -36,6 +36,7 @@ beforeAll(async () => {
           expiresAt: now + 60_000,
           state: "s",
         }),
+        verifyErase: () => Promise.reject(new Error("the body should have been refused")),
         isAdmin: () => true,
       },
       assets: { fetch: async () => new Response("not found", { status: 404 }) },
@@ -78,6 +79,7 @@ describe("JSON request bodies", () => {
     ["PATCH", "/api/posts/1"],
     ["POST", "/api/posts/1/comments"],
     ["PATCH", "/api/comments/1"],
+    ["POST", "/erase-person"],
   ])("are limited to 64 KB, with no Content-Length: %s %s", async (method, path) => {
     const { body, read } = streamed();
     const response = await send(method, path, body);
