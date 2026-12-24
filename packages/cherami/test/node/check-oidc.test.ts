@@ -38,7 +38,7 @@ interface Setup {
   /** Changes to the provider's discovery document. */
   metadata?: Record<string, unknown>;
   /** Answers one of the provider's addresses instead of it. */
-  answers?: Record<string, () => Response>;
+  answers?: Record<string, () => Response | Promise<Response>>;
   options?: Partial<CheckOptions>;
 }
 
@@ -134,6 +134,12 @@ describe("cherami check on an OpenID Connect board", () => {
       "it isn't JSON",
     ],
     ["an unreachable provider", { config: board({ issuer: OIDC_ELSEWHERE }) }, providerUnreachable, "ENOTFOUND"],
+    ...[DISCOVERY, "/keys"].map((path): (typeof cases)[number] => [
+      `no answer in time from ${path}`,
+      { answers: { [path]: () => Promise.reject(new DOMException("aborted", "TimeoutError")) } },
+      providerUnreachable,
+      `${path === "/keys" ? `${OIDC_ISSUER}/keys: ` : ""}no answer within 8 seconds`,
+    ]),
     [
       "a discovery address that redirects",
       { answers: { [DISCOVERY]: redirect } },

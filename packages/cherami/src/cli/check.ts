@@ -207,10 +207,12 @@ export interface CheckDeps {
 }
 
 // What a network failure says, without the request (or anything in it).
-export const reason = (error: unknown): string => {
+export const reason = (error: unknown, timeout = TIMEOUT): string => {
   const cause = (error as { cause?: { code?: unknown; message?: unknown } } | null)?.cause;
   if (typeof cause?.code === "string") return cause.code;
-  if (error instanceof Error && error.name === "TimeoutError") return `no answer within ${TIMEOUT / 1000} seconds`;
+  if ([error, cause].some((thrown) => thrown instanceof Error && thrown.name === "TimeoutError")) {
+    return `no answer within ${timeout / 1000} seconds`;
+  }
   if (typeof cause?.message === "string") return cause.message;
   return error instanceof Error ? error.message : String(error);
 };

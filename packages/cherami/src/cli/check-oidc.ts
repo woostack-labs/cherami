@@ -18,6 +18,7 @@ interface Report {
 }
 type Failure = [problem: Problem, detail: string];
 
+/** As long as the board waits for the provider. */
 const TIMEOUT = 8_000;
 /** The public-key algorithms the board's OpenID client verifies ID tokens with, and the curve each needs. */
 const ALGORITHM = /^(RS|PS|ES)(256|384|512)$|^Ed(DSA|25519)$/;
@@ -87,7 +88,7 @@ function discoveryFailure(error: unknown): Failure {
   if (code === "OAUTH_PARSE_ERROR" || code === "OAUTH_INVALID_RESPONSE") {
     return ["providerDiscovery", "the answer isn't a discovery document"];
   }
-  return ["providerUnreachable", reason(error)];
+  return ["providerUnreachable", reason(error, TIMEOUT)];
 }
 
 /** What sign-in needs beyond the board's own rules, where the provider says what it supports. */
@@ -152,7 +153,7 @@ async function keysFailure(
     }
     set = (await response.json().catch(() => null)) as typeof set;
   } catch (error) {
-    return ["providerUnreachable", `${short(metadata.jwks_uri!)}: ${reason(error)}`];
+    return ["providerUnreachable", `${short(metadata.jwks_uri!)}: ${reason(error, TIMEOUT)}`];
   }
   const algs = algorithms(metadata);
   const usable =
