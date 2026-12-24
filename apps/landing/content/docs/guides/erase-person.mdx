@@ -27,9 +27,7 @@ await erasePerson({
 
 For key-pair sign-in, pass `key` and the configured `issuer` instead of `secret`. In a Worker that also serves the board, pass the board's handler as `send`, since a Worker shouldn't fetch its own domain.
 
-It returns once everything is gone. **If it throws, call it again until it returns**: run it from a job that retries. A failure partway can leave image files behind, and the next call finishes them. Erasing someone twice, or someone the board never knew, is harmless.
-
-It can miss one thing: an image they were uploading at the moment of the erase, if that upload is also cut off or the file storage fails right then. The file can stay in your storage, but the board never shows it.
+It returns once everything the board has a record of is gone; [some image files](#image-files-it-can-leave-behind) may have none. **If it throws, call it again until it returns**: run it from a job that retries. A failure partway can leave image files behind, and the next call finishes them. Erasing someone twice, or someone the board never knew, is harmless.
 
 **Check:** their posts are gone from the board, and a browser they were signed in on is signed out.
 
@@ -51,6 +49,21 @@ The board can't reach copies elsewhere:
 - **Backups:** the person stays in database and file storage backups, including D1 Time Travel, until those expire. After you restore one, erase everyone again who was erased since it was made.
 
 If you [go back to an older version](/docs/guides/upgrade/#go-back-to-an-older-version) without this feature, wait two and a half minutes after the last erase. Older versions don't check for erased people, so a sign-in link from before the erase would bring the person back. On D1 and libSQL they can also give a deleted person's, post's or comment's ID to a new one, so an old link can open something else.
+
+## Image files it can leave behind
+
+An erase can't find an image file that has no record. The board never shows such a file, but it stays in your storage. That happens in two cases:
+
+- **An upload was cut off on v0.9.0 or older,** however long ago. Those versions stored the file before they recorded it.
+- **An image was being stored at the moment of the erase,** and before that upload finished it was cut off, or the database or file storage failed.
+
+To find these files, in this order:
+
+1. Make sure no server still runs v0.9.0 or older.
+2. List the names of all the files in your storage.
+3. Then look for each name in the `id` column of the `post_images` table. With the built-in storages, a file's whole name is that ID, with no folder or prefix. Upper and lower case matter.
+
+A file with no row is one the board can't use, so you can delete it. It doesn't say whose it was. Listing the files first matters: a new upload adds its row before its file, so it always has a row by the time you look. If the storage holds anything else, such as another board's images, those files have no row here either, so leave them alone.
 
 ## Troubleshooting
 
