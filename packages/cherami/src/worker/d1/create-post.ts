@@ -5,6 +5,7 @@ import { APP_DETAILS_TTL } from "../app-details";
 import { IMAGE_UPLOAD_TTL, InvalidImages } from "../database";
 import { IMAGES_PER_POST } from "../images";
 import type { PostInput } from "../posts";
+import { nextId } from "./erasure";
 import type { SqlDatabase } from "./index";
 
 /** An image the author may attach: their own, unattached, not expired (before ?) and not being deleted. */
@@ -51,7 +52,7 @@ export async function insertPost(
   const statements = [
     db
       .prepare(
-        "INSERT INTO posts (title, details, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
+        `INSERT INTO posts (id, title, details, author_id, created_at, updated_at) VALUES (${nextId("post")}, ?, ?, ?, ?, ?) RETURNING id`,
       )
       .bind(input.title, input.details, authorId, now, now),
     ...attach,

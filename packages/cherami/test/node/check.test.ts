@@ -35,7 +35,7 @@ const boardConfig = (url: string, host: Partial<NonNullable<CheramiConfig["host"
   host: { signInUrl: `${LANTERN}/sign-in?return_to={returnTo}`, adminUserIds: ["lantern-admin"], ...host },
 });
 
-async function database(migrated: boolean | "through-0006" = true) {
+async function database(migrated: boolean | "without-0007" = true) {
   const client = createClient({ url: ":memory:" });
   clients.push(client);
   const target = libsqlTarget(client);
@@ -44,7 +44,7 @@ async function database(migrated: boolean | "through-0006" = true) {
       {
         ...target,
         apply: (name, sql) =>
-          migrated === "through-0006" && !/^000[1-6]_/.test(name) ? Promise.resolve(false) : target.apply(name, sql),
+          migrated === "without-0007" && name.startsWith("0007_") ? Promise.resolve(false) : target.apply(name, sql),
       },
       "src/worker/d1/migrations",
     );
@@ -76,7 +76,7 @@ interface Setup {
   url?: string;
   checkAt?: string;
   config?: CheramiConfig;
-  migrated?: boolean | "through-0006";
+  migrated?: boolean | "without-0007";
   lantern?: Handler;
   board?: (handler: Handler) => Handler;
   options?: Partial<CheckOptions>;
@@ -214,7 +214,7 @@ describe("cherami check", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const url = "https://lantern.example/feedback";
     const config = { ...boardConfig(url), appDetails: true };
-    const oldSchema = { url, migrated: "through-0006", options: { secret: undefined } } as const;
+    const oldSchema = { url, migrated: "without-0007", options: { secret: undefined } } as const;
 
     expect(failures((await run(oldSchema)).steps)).toEqual([]);
     expect(log).not.toHaveBeenCalled();

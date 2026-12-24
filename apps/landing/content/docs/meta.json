@@ -24,6 +24,7 @@
     "guides/comments",
     "guides/webhooks",
     "guides/mcp",
+    "guides/erase-person",
     "---Write an adapter---",
     "guides/database-adapter",
     "guides/storage-adapter",

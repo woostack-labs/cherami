@@ -82,6 +82,12 @@ pnpm exec cherami check https://feedback.lantern.example
 - `already used`: a token works once. Someone reloaded or reopened its address.
 - `a launch token can't be used as a handoff token` or `not a sign-in token`: your sign-in route must use `signInHandler`, `handoffRedirect` or `mintHandoffToken`.
 
+**From the next release**
+
+- `an erase token can't sign anyone in`: the token came from `erasePerson`, which is only for [erasing a person](/docs/guides/erase-person/).
+- `it was issued before the person was erased`: your app erased this person after it made the link. A new sign-in works.
+- `the user ID is empty`: your own auth adapter returned an empty `hostUserId`.
+
 ## Launch links
 
 A refused [launch link](/docs/guides/native-app/) also shows "Please sign in again", and logs `cherami: rejected launch token:` with a reason. A board with `appDetails` on logs only `cherami: rejected launch token`.

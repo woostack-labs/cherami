@@ -29,6 +29,7 @@ export const LIMITS = {
   exchange: [{ window: MINUTE, max: 20 }],
   draftRegistration: [{ window: MINUTE, max: 120 }],
   draftUser: [{ window: MINUTE, max: 20 }],
+  erase: [{ window: MINUTE, max: 120 }],
   mcp: [{ window: MINUTE, max: 60 }],
 } as const satisfies Record<string, readonly { window: number; max: number }[]>;
 

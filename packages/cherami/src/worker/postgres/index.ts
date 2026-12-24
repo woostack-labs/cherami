@@ -44,6 +44,7 @@ import { queryWords, type ModerationEvent, type PostDetail, type PostInput, type
 import type { AppDetail } from "../../host/app-details";
 import { APP_DETAILS_TTL } from "../app-details";
 import { postgresAppDetails } from "./app-details";
+import { postgresErasure, UPSERT_USER } from "./erasure";
 import { oidcStorage } from "../oidc-storage";
 
 type Row = Record<string, unknown>;
@@ -214,18 +215,14 @@ export function postgresDatabase(pool: PostgresPool): Database {
     },
 
     async upsertUser(user, now) {
-      const row = await first<{ id: number }>(
-        `INSERT INTO users (host_user_id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT (host_user_id) DO UPDATE SET display_name = excluded.display_name, updated_at = excluded.updated_at
-         RETURNING id`,
-        [user.hostUserId, user.displayName, now, now],
-      );
+      const row = await first<{ id: number }>(UPSERT_USER, [user.hostUserId, user.displayName, now, now]);
       if (!row) throw new Error("user upsert returned no row");
       return row.id;
     },
 
     createPost: (authorId, input, now) => createPost(authorId, input, now),
     appDetails: postgresAppDetails(pool, transaction, createPost),
+    erasure: postgresErasure(pool, query, transaction),
 
     async setVote(postId, userId, voted, now) {
       if (!(await first("SELECT 1 FROM posts WHERE id = ? AND NOT hidden", [postId]))) return null;
@@ -304,6 +301,8 @@ export function postgresDatabase(pool: PostgresPool): Database {
           "DELETE FROM sessions WHERE id_hash IN (SELECT id_hash FROM sessions WHERE expires_at < ? LIMIT 100)",
           `DELETE FROM rate_limits WHERE (key, window_start) IN
            (SELECT key, window_start FROM rate_limits WHERE expires_at < ? LIMIT 100)`,
+          `DELETE FROM erased_people WHERE person_hash IN
+           (SELECT person_hash FROM erased_people WHERE expires_at < ? LIMIT 100)`,
         ].map((sql) => query(pool, sql, [now])),
       );
     },

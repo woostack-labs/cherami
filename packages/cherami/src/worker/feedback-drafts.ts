@@ -10,6 +10,7 @@ import {
 import { denied, limited, readAtMost, type AppEnv } from "./app-request";
 import { InvalidHandoff } from "./auth";
 import type { Board } from "./board";
+import { personHash } from "./erasure";
 import type { Viewer } from "./identity";
 import { sha256 } from "./session";
 
@@ -97,14 +98,18 @@ export function feedbackDraftRoutes(app: Hono<AppEnv>) {
       draft.expiresAt <= Date.now()
     )
       return c.json({ error: "invalid_registration" }, 401);
-    const limitedUser = await limited(c, "draftUser", await sha256(`${draft.boardUrl} ${draft.subject}`));
+    const person = await personHash(board, draft.subject);
+    const limitedUser = await limited(c, "draftUser", person);
     if (limitedUser) return limitedUser;
     if (board.db.oidc && !(await board.db.oidc.claimLegacy())) {
       return c.json({ error: "app_details_unavailable" }, 503);
     }
     await details.check();
     await pruneAppDetails(board, Date.now());
-    if (draft.expiresAt <= Date.now() || !(await details.stage({ ...draft, fields }))) {
+    if (
+      draft.expiresAt <= Date.now() ||
+      !(await details.stage({ ...draft, fields }, { personHash: person, issuedAt: draft.issuedAt ?? 0 }))
+    ) {
       return c.json({ error: "registration_unavailable" }, 409);
     }
     return c.body(null, 201);

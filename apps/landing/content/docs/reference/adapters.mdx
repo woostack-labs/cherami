@@ -110,7 +110,7 @@ Times are milliseconds since 1970. The board decides who may do what, so an adap
 | `countRequest(key, windowStart, expiresAt)` | `number`                       | Adds one to a rate limit's counter and returns it                                                                                                |
 | `pruneExpired(now)`                         |                                | Deletes a limited number of expired rows. Runs after every write.                                                                                |
 
-Every method returns a promise. `images`, `comments`, `appDetails` and `oidc` are optional, below.
+Every method returns a promise. `images`, `comments`, `appDetails`, `oidc` and, from the next release, `erasure` are optional, below.
 
 `listPosts` takes:
 
@@ -144,7 +144,7 @@ For boards with `images`. The files are in `FileStorage`; these are their record
 
 | Method                                   | Does                                                                                                                                                          |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `add(image, now)`                        | Records an upload that no post has yet.                                                                                                                       |
+| `add(image, now)`                        | Records an upload that no post has yet: `{ id, uploaderId, type, size, width, height }`. From the next release, its file is stored after this.                |
 | `find(id)`                               | Returns `{ id, type, size, postId, hidden, removed, removedBy? }` or null. Without `removedBy`, no `image.removed` webhooks are sent.                         |
 | `remove(postId, imageId, actorId, now)`  | Takes an image off a post and records it. Returns the post, or null.                                                                                          |
 | `restore(postId, imageId, actorId, now)` | Undoes that within `IMAGE_UNDO_WINDOW`, 20 seconds. Null when it can't.                                                                                       |
@@ -186,6 +186,21 @@ Never return these fields with a post, or log them. Deleting a post must delete 
 
 The auth adapter needs `verifyLaunch`, and `verifyDraftRegistration(credential, now)` for a separate kind of credential that can't sign anyone in. The built-in one refuses others with `not a draft registration` or `invalid draft registration`. For a launch credential with `draft: true`, `verifyLaunch` must also return `draftExpiresAt`, the credential's own expiry without any allowance for clocks. Without it, the draft never opens, and nothing says why.
 
+### ErasureRecords
+
+From the next release, for [erasing a person](/docs/guides/erase-person/). Boards work without it. The contract suite tests it only when your adapter has `erasure`.
+
+| Method                          | Does                                                                                                                                                                                                                                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `erase(person)`                 | In one transaction: deletes the person and everything of theirs, moves moderation they did on others' posts to one shared user with an empty host user ID, named `person.actorName`, and remembers `person.personHash` with `erasedAt` until `expiresAt`. Repeating it is harmless. |
+| `signIn(user, credential, now)` | `upsertUser` for a sign-in, or null when the person was erased at or after `credential.issuedAt`. Atomic with `erase`.                                                                                                                                                              |
+| `files()`                       | Returns up to 1,000 image files still to delete from file storage.                                                                                                                                                                                                                  |
+| `forgetFiles(ids)`              | Forgets files once they're deleted.                                                                                                                                                                                                                                                 |
+
+- Never give a deleted person's, post's or comment's ID to a new one, also after `comments.delete`.
+- `pruneExpired` must also delete remembered people past their `expiresAt`.
+- With `appDetails`, `stage(draft, credential)` must refuse a person erased at or after `credential.issuedAt`.
+
 ## FileStorage
 
 | Method                            | Returns                               | Does                                                              |
@@ -196,21 +211,23 @@ The auth adapter needs `verifyLaunch`, and `verifyDraftRegistration(credential, 
 
 ## AuthAdapter
 
-| Method                                     | Returns             | Does                                                                      |
-| ------------------------------------------ | ------------------- | ------------------------------------------------------------------------- |
-| `verifyHandoff(credential, now)`           | `Handoff`           | Checks a sign-in credential                                               |
-| `verifyLaunch(credential, now)`            | `Launch`            | Optional. Checks a [launch link's](/docs/guides/native-app/). No `state`. |
-| `verifyDraftRegistration(credential, now)` | `DraftRegistration` | Optional, for [app details](#private-app-details)                         |
-| `isAdmin(user)`                            | `boolean`           | Asked on every request. Not a promise.                                    |
+| Method                                     | Returns             | Does                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verifyHandoff(credential, now)`           | `Handoff`           | Checks a sign-in credential                                                                                                                                                                                                                                                                          |
+| `verifyLaunch(credential, now)`            | `Launch`            | Optional. Checks a [launch link's](/docs/guides/native-app/). No `state`.                                                                                                                                                                                                                            |
+| `verifyDraftRegistration(credential, now)` | `DraftRegistration` | Optional, for [app details](#private-app-details)                                                                                                                                                                                                                                                    |
+| `verifyErase(credential, now)`             | `Erasure`           | Optional, from the next release. Checks a request to [erase a person](/docs/guides/erase-person/), and returns `{ hostUserId, tokenId, issuedAt, expiresAt }`. It must be a kind of credential no sign-in accepts, and sign-in credentials must live 2 minutes at most. Throws like `verifyHandoff`. |
+| `isAdmin(user)`                            | `boolean`           | Asked on every request. Not a promise.                                                                                                                                                                                                                                                               |
 
 A `Handoff` is:
 
-| Field       | Is                                                              |
-| ----------- | --------------------------------------------------------------- |
-| `user`      | `{ hostUserId, displayName }`. The board stores nothing else.   |
-| `tokenId`   | A unique ID. The board accepts it once.                         |
-| `expiresAt` | When the credential expires, in milliseconds                    |
-| `state`     | The `cherami_state` from the return address, signed by your app |
+| Field       | Is                                                                                                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`      | `{ hostUserId, displayName }`. The board stores nothing else.                                                                                                          |
+| `tokenId`   | A unique ID. The board accepts it once.                                                                                                                                |
+| `expiresAt` | When the credential expires, in milliseconds                                                                                                                           |
+| `issuedAt`  | Optional, from the next release. When the credential was made, in milliseconds. Without it, someone just erased can't sign in again until the board forgets the erase. |
+| `state`     | The `cherami_state` from the return address, signed by your app                                                                                                        |
 
 ## Errors to throw
 
