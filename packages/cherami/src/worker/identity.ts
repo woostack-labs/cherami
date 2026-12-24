@@ -5,7 +5,7 @@ import type { Board } from "./board";
 import type { VerifiedUser } from "./auth";
 import { oidcSubject } from "./oidc";
 import type { CommentPostState } from "./database";
-import { readSessionToken, resumeSession, sessionCookie } from "./session";
+import { readSessionToken, resumeSession, SESSION_TTL, sessionCookie } from "./session";
 
 /**
  * The one place for request identity and permission checks. A visitor is anonymous unless their
@@ -46,9 +46,11 @@ export async function getViewer(request: Request, board: Board, now = Date.now()
   const tag = board.oidc ? await board.oidc.cookieTag() : undefined;
   const token = readSessionToken(request, basePath, tag);
   if (!token || (!board.auth && !board.oidc)) return ANONYMOUS;
-  // Check the OIDC identity and the current allowlist before deciding to renew its session.
-  const session = await resumeSession(board.db, token, now, renew, (stored) => {
+  // An OpenID Connect session never renews, so the provider is asked again 30 days after sign-in.
+  const session = await resumeSession(board.db, token, now, renew && !board.oidc, (stored) => {
     if (!board.oidc) return true;
+    // v0.10.0 and earlier did renew them: one of those also ends 30 days after its sign-in.
+    if (stored.createdAt !== undefined && stored.createdAt + SESSION_TTL <= now) return false;
     const { config } = board.oidc;
     const sub = oidcSubject(config, stored.hostUserId);
     return sub !== null && (config.mode !== "standalone" || config.approvedSubjects.includes(sub));
@@ -103,6 +105,8 @@ export function can(viewer: Viewer, action: Action | "comment" | "delete_comment
   }
 }
 
-/** What the browser may know about the viewer. */
-export const publicViewer = (viewer: Viewer) =>
-  viewer.kind === "user" ? { displayName: viewer.displayName, admin: viewer.admin } : null;
+/** What the browser may know about the viewer. `id` is only on OpenID Connect boards, for text they hadn't sent. */
+export const publicViewer = (viewer: Viewer, board: Board) =>
+  viewer.kind === "user"
+    ? { ...(board.oidc ? { id: viewer.userId } : {}), displayName: viewer.displayName, admin: viewer.admin }
+    : null;

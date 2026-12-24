@@ -16,7 +16,7 @@ export const SESSION_COOKIE = "__Host-cherami_session";
  */
 export const sessionScope = (basePath = "", tag?: string) =>
   cookieScope(tag ? `cherami_session_${tag}` : "cherami_session", basePath);
-/** Sessions last 30 days and are renewed while in use, once less than half is left. */
+/** Sessions last 30 days. With signed handoffs they renew while in use, once less than half is left. */
 export const SESSION_TTL = 30 * DAY;
 const RENEW_BELOW = SESSION_TTL / 2;
 
@@ -62,7 +62,7 @@ export async function startSession(db: Database, userId: number, now = Date.now(
   return { token, expiresAt, idHash };
 }
 
-/** The live session a cookie value names, renewed when past half its life. */
+/** The live session a cookie value names. With `renew`, one past half its life is renewed. */
 export async function resumeSession(
   db: Database,
   token: string,

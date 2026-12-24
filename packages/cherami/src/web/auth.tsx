@@ -7,6 +7,7 @@ import {
   exchangeLaunch,
   exchangeToken,
   fetchViewer,
+  onSignInRequired,
   signOut as requestSignOut,
   vote,
   type DraftPickup,
@@ -20,6 +21,7 @@ import { useConfig } from "./config-context";
 import { fill, fillName } from "./format";
 import { parseRoute } from "./router";
 import { currentDraftScope, useDraftSession, type ActiveDraft } from "./draft-session";
+import { forgetUnsent, keepUnsent } from "./unsent";
 
 /** What a visitor was doing when they were sent to sign in; finished when they come back. */
 type Intent = { vote: number };
@@ -97,7 +99,8 @@ export function takeLaunch(): string | null {
   return token || null;
 }
 
-export type Notice = "progress" | "again" | "unavailable" | "refused" | null;
+/** `ended`: the session ended on an OpenID Connect board, which shows its sign-in page and no notice. */
+export type Notice = "progress" | "again" | "unavailable" | "refused" | "ended" | null;
 
 /** A toast's optional action, such as Undo after hiding a post. */
 export interface ToastAction {
@@ -136,7 +139,7 @@ interface Auth {
   notePostOrVote: () => void;
   /** The board moved to another page. */
   notePageView: () => void;
-  /** A write answered 401: the session ended. */
+  /** A write, or a read on an OpenID Connect board, answered 401: the session ended. */
   sessionEnded: () => void;
   /**
    * An admin action answered 403: the viewer isn't an admin any more (for example, they were
@@ -521,6 +524,9 @@ export function AuthProvider(props: {
             toast("Couldn’t sign out of this board. Try again.");
             return;
           }
+          // Also undoes what a read refused during the sign-out did.
+          forgetUnsent();
+          setNotice(null);
         } else if (config.appDetails) {
           invalidatePrivate();
           exchangeId.current += 1;
@@ -558,11 +564,13 @@ export function AuthProvider(props: {
         if (banner?.acted) changeBanner(null);
       },
       sessionEnded: () => {
+        const oidc = config.signIn?.method === "oidc";
+        if (oidc) keepUnsent();
         if (config.appDetails) invalidatePrivate();
         changeBanner(null);
         setViewer(null);
         setGeneration((n) => n + 1);
-        setNotice("again");
+        setNotice(oidc ? "ended" : "again");
       },
       adminRefused: () => {
         if (config.appDetails) invalidatePrivate();
@@ -595,6 +603,13 @@ export function AuthProvider(props: {
       changeBanner,
     ],
   );
+
+  const { sessionEnded } = auth;
+  useEffect(() => {
+    if (config.signIn?.method !== "oidc") return;
+    onSignInRequired(() => viewer && sessionEnded());
+    return () => onSignInRequired(null);
+  }, [config.signIn?.method, viewer, sessionEnded]);
 
   return (
     <AuthContext.Provider value={auth}>

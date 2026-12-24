@@ -260,8 +260,14 @@ export function postgresDatabase(pool: PostgresPool): Database {
     },
 
     async findSession(idHash, now): Promise<SessionRecord | null> {
-      const row = await first<{ user_id: number; expires_at: number; host_user_id: string; display_name: string }>(
-        `SELECT s.user_id, s.expires_at, u.host_user_id, u.display_name
+      const row = await first<{
+        user_id: number;
+        created_at: number;
+        expires_at: number;
+        host_user_id: string;
+        display_name: string;
+      }>(
+        `SELECT s.user_id, s.created_at, s.expires_at, u.host_user_id, u.display_name
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.id_hash = ? AND s.expires_at > ?`,
         [idHash, now],
@@ -272,6 +278,7 @@ export function postgresDatabase(pool: PostgresPool): Database {
             hostUserId: row.host_user_id,
             displayName: row.display_name,
             expiresAt: row.expires_at,
+            createdAt: row.created_at,
           }
         : null;
     },

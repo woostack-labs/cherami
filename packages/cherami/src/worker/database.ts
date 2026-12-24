@@ -279,6 +279,8 @@ export interface SessionRecord {
   hostUserId: string;
   displayName: string;
   expiresAt: number;
+  /** When it was saved, at sign-in. `extendSession` never moves it. The built-in adapters return it. */
+  createdAt?: number;
 }
 
 export class InvalidCursor extends Error {}

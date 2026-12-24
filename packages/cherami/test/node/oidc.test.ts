@@ -133,7 +133,7 @@ describe("OIDC web sign-in", () => {
     expect(session.length > 0).toBe(true);
     for (let reload = 0; reload < 2; ++reload) {
       expect(await (await send(board, `${appUrl}/api/session`, session)).json()).toEqual({
-        viewer: { displayName: "Rowan Vale", admin: false },
+        viewer: { id: 1, displayName: "Rowan Vale", admin: false },
       });
     }
     const users = await input.sql.execute("SELECT host_user_id, display_name FROM users");
@@ -155,10 +155,10 @@ describe("OIDC web sign-in", () => {
     const readerSession = await login(soloBoard, standaloneUrl, "rowan");
     const adminSession = await login(soloBoard, standaloneUrl, "jamie");
     expect(await (await send(soloBoard, `${standaloneUrl}/api/session`, readerSession)).json()).toEqual({
-      viewer: { displayName: "Rowan Vale", admin: false },
+      viewer: { id: 1, displayName: "Rowan Vale", admin: false },
     });
     expect(await (await send(soloBoard, `${standaloneUrl}/api/session`, adminSession)).json()).toEqual({
-      viewer: { displayName: "Jamie Lin", admin: true },
+      viewer: { id: 2, displayName: "Jamie Lin", admin: true },
     });
     expect(await (await send(soloBoard, `${standaloneUrl}/api/session`, appSession)).json()).toEqual({ viewer: null });
     expect((await soloStore.sql.execute("SELECT COUNT(*) AS n FROM users")).rows[0]?.n).toBe(2);
@@ -180,8 +180,70 @@ describe("OIDC web sign-in", () => {
       viewer: null,
     });
     expect(await (await send(appBoard, `${appUrl}/api/session`, appSession)).json()).toEqual({
-      viewer: { displayName: "Rowan Vale", admin: false },
+      viewer: { id: 1, displayName: "Rowan Vale", admin: false },
     });
+  });
+
+  it.each([
+    ["app-linked", app, appUrl],
+    ["standalone", standalone, standaloneUrl],
+  ] as const)("%s: ends a session 30 days after sign-in, and its cookie with it", async (_mode, config, url) => {
+    const input = await storage();
+    const board = createHandler(config, input);
+    const day = 86_400_000;
+    const signedInAt = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: signedInAt });
+    const login = async (returnTo?: string, cookie = "") => {
+      const attempt = await start(board, url, returnTo, cookie);
+      const browser = `${attempt.browser}; ${cookie}`;
+      return send(board, provider.authorize(attempt.provider, "rowan"), browser);
+    };
+    const visit = async (cookie: string) => {
+      const res = await send(board, `${url}/api/session`, cookie);
+      expect(res.headers.getSetCookie()).toEqual([]);
+      return ((await res.json()) as { viewer: unknown }).viewer !== null;
+    };
+    try {
+      const finish = await login();
+      expect(finish.headers.getSetCookie().find((c) => c.includes("cherami_session_"))).toContain("Max-Age=2592000");
+      const session = sessionCookie(finish);
+      for (let at = 1; at < 30; at++) {
+        vi.setSystemTime(signedInAt + at * day);
+        expect(await visit(session)).toBe(true);
+      }
+      // As v0.10.0 left it: renewed on day 29.
+      await input.sql.execute({ sql: "UPDATE sessions SET expires_at = ?", args: [signedInAt + 59 * day] });
+      vi.setSystemTime(signedInAt + 30 * day - 1);
+      expect(await visit(session)).toBe(true);
+      vi.setSystemTime(signedInAt + 30 * day);
+      expect(await visit(session)).toBe(false);
+      expect((await send(board, `${url}/api/posts`, session)).status).toBe(401);
+
+      const page = `${new URL(url).pathname}/posts/7`;
+      const again = await login(page, session);
+      expect(provider.exchanges()).toBe(2);
+      expect(destination(again).href).toBe(`${url}/posts/7`);
+      expect(await visit(sessionCookie(again))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([false, undefined])("refuses someone whose claim is now %s when they sign in again", async (claim) => {
+    const board = createHandler(app, await storage());
+    const login = async () => {
+      const attempt = await start(board, appUrl);
+      return send(board, provider.authorize(attempt.provider, "rowan"), attempt.browser);
+    };
+    expect(sessionCookie(await login())).not.toBe("");
+    Object.assign(PEOPLE.rowan, { mossbell_feedback_eligible: claim });
+    try {
+      const refused = await login();
+      expect(signInResult(refused)).toBe("denied");
+      expect(sessionCookie(refused)).toBe("");
+    } finally {
+      PEOPLE.rowan.mossbell_feedback_eligible = true;
+    }
   });
 
   it("doesn't exchange with the wrong browser, board or state, and spends a callback once even in parallel", async () => {
@@ -222,10 +284,10 @@ describe("OIDC web sign-in", () => {
     expect(cookieA.split("=")[0]).not.toBe(cookieB.split("=")[0]);
     const all = `${cookieA}; ${cookieB}`;
     expect(await (await send(first, `${appUrl}/api/session`, all)).json()).toEqual({
-      viewer: { displayName: "Rowan Vale", admin: false },
+      viewer: { id: 1, displayName: "Rowan Vale", admin: false },
     });
     expect(await (await send(second, `${otherUrl}/api/session`, all)).json()).toEqual({
-      viewer: { displayName: "Jamie Lin", admin: false },
+      viewer: { id: 1, displayName: "Jamie Lin", admin: false },
     });
   });
 

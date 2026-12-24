@@ -39,6 +39,14 @@ export function oidcStorageContract(fresh: () => Promise<{ db: Database; count(t
       expect(await db.findSession("legacy-session", 400)).toMatchObject({ userId, hostUserId: "legacy-person" });
     });
 
+    it("answers when a session was saved, which extending it doesn't move", async () => {
+      const { db } = await fresh();
+      const userId = await db.upsertUser({ hostUserId: "person", displayName: "Sample person" }, 20);
+      await db.createSession({ userId, idHash: "session", expiresAt: 500 }, 20);
+      await db.extendSession("session", 900);
+      expect(await db.findSession("session", 600)).toMatchObject({ createdAt: 20, expiresAt: 900 });
+    });
+
     it("checks state, browser, supersession and strict expiry, and atomically consumes once", async () => {
       const { db, count } = await fresh();
       const store = db.oidc!;

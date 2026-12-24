@@ -9,9 +9,10 @@ export function BoardAccess({ children, notice }: { children: ReactNode; notice?
   const { signIn, name, label, labels } = useConfig();
   const auth = useAuth();
   const heading = useRef<HTMLHeadingElement>(null);
+  const ended = auth.notice === "ended";
   useEffect(() => {
-    if (notice) heading.current?.focus();
-  }, [notice]);
+    if (notice || ended) heading.current?.focus();
+  }, [notice, ended]);
   if (signIn?.method !== "oidc" || auth.viewer) return children;
   const messages = {
     denied: [

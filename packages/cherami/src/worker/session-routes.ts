@@ -13,7 +13,7 @@ import { clearedSessionCookie, readSessionToken, sessionCookie, sha256, startSes
 export function sessionRoutes(app: Hono<AppEnv>, pruneAfterWrite: (c: Context<AppEnv>) => void) {
   // Session: who is signed in, the token exchange, and sign-out.
 
-  app.get("/api/session", (c) => c.json({ viewer: publicViewer(c.get("viewer")) }, 200, noStore));
+  app.get("/api/session", (c) => c.json({ viewer: publicViewer(c.get("viewer"), c.get("board")) }, 200, noStore));
 
   app.post("/api/session", async (c) => {
     const { auth } = c.get("board");

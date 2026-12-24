@@ -196,18 +196,25 @@ export function sqlDatabase(db: SqlDatabase): Database {
     async findSession(idHash, now): Promise<SessionRecord | null> {
       const row = await db
         .prepare(
-          `SELECT s.user_id, s.expires_at, u.host_user_id, u.display_name
+          `SELECT s.user_id, s.created_at, s.expires_at, u.host_user_id, u.display_name
            FROM sessions s JOIN users u ON u.id = s.user_id
            WHERE s.id_hash = ? AND s.expires_at > ?`,
         )
         .bind(idHash, now)
-        .first<{ user_id: number; expires_at: number; host_user_id: string; display_name: string }>();
+        .first<{
+          user_id: number;
+          created_at: number;
+          expires_at: number;
+          host_user_id: string;
+          display_name: string;
+        }>();
       return row
         ? {
             userId: row.user_id,
             hostUserId: row.host_user_id,
             displayName: row.display_name,
             expiresAt: row.expires_at,
+            createdAt: row.created_at,
           }
         : null;
     },

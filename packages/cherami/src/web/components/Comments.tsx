@@ -18,6 +18,7 @@ import type { Labels } from "../../config/types";
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { charCount, fill, formatDate, waitText } from "../format";
+import { useUnsent } from "../unsent";
 import { Eye, EyeOff, ImageIcon, Lock, More, Pencil, StatusIcon, Trash, Unlock } from "./icons";
 import { HiddenBadge } from "./Moderation";
 import { StatusBadge } from "./parts";
@@ -459,7 +460,7 @@ function EventRow({ event, fresh }: { event: TimelineEvent; fresh: boolean }) {
 function CommentForm({ postId, onAdded }: { postId: number; onAdded: (comment: PostComment) => void }) {
   const { labels } = useConfig();
   const auth = useAuth();
-  const [value, setValue] = useState("");
+  const [value, setValue] = useUnsent(`comment:${postId}`, auth.viewer?.id, "");
   const [error, setError] = useState<string | undefined>();
   const [message, setMessage] = useState("");
   const [shown, setShown] = useState(0);
