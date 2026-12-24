@@ -13,13 +13,13 @@ import CheckProblems from "../../../src/components/CheckProblems.astro";
 | Signed out, or your login screen, with no error | [No message](#no-message)                                                          |
 | Error 500, or a server that stops               | [The board doesn't start](#the-board-doesnt-start)                                 |
 
-The board's log has the reason: `pnpm dev` prints it, `pnpm exec wrangler tail` shows it for a deployed Worker, and Node and Vercel keep their own logs. For signed handoffs, start with [`cherami check`](#what-cherami-check-reports).
+The board's log has the reason: `pnpm dev` prints it, `pnpm exec wrangler tail` shows it for a deployed Worker, and Node and Vercel keep their own logs. Start with [`cherami check`](#what-cherami-check-reports), which finds most problems with signed handoffs and, from v0.11.0, with an OpenID Connect provider's settings.
 
 ## OpenID Connect
 
 A failed sign-in logs one line with the step and a code, such as `cherami: sign-in unavailable (exchange: OAUTH_RESPONSE_BODY_ERROR)`:
 
-- **`discovery`**: the board can't reach the provider, or refuses its settings.
+- **`discovery`**: the board can't reach the provider, or refuses its settings. From v0.11.0, [`cherami check`](#what-cherami-check-reports) in the board's folder says which.
   - Check that the discovery document has exactly your `issuer`, and lists `S256` in `code_challenge_methods_supported`.
   - Its authorization, token and key addresses must be on the issuer's origin or in `endpointOrigins`.
   - `OAUTH_RESPONSE_IS_NOT_CONFORM` can mean that the discovery address redirects, which the board never follows. After `exchange`, the same code is about the token or key address.
@@ -43,7 +43,7 @@ The configuration errors:
 
 ## What cherami check reports
 
-[`cherami check`](/docs/reference/cli/#cherami-check) tests a board with signed handoffs from end to end. With the secret, it also signs a test user in and out:
+[`cherami check`](/docs/reference/cli/#cherami-check) tests a board with signed handoffs from end to end. With the secret, it also signs a test user in and out. On a board with OpenID Connect, from v0.11.0, it reads the provider's settings and keys, and signs nobody in. Run it in the board's folder:
 
 ```sh
 pnpm exec cherami check https://feedback.lantern.example

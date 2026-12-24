@@ -6,6 +6,16 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseLocation, type BoardLocation } from "../config/location.ts";
+import type { OidcConfig } from "../config/oidc.ts";
+import {
+  isOidc,
+  OIDC_DEV_SCRIPT,
+  OIDC_QUESTIONS,
+  oidcConfig,
+  oidcDeployLines,
+  oidcLines,
+  oidcSteps,
+} from "./init-oidc.ts";
 
 export interface InitAnswers {
   /**
@@ -15,13 +25,15 @@ export interface InitAnswers {
   url: string;
   /** The host app's name, shown in the board's header. */
   name: string;
-  /** The host app's address: the back link, and the default for the sign-in addresses. */
-  appUrl: string;
+  /** The host app's address: the back link, and the default for the sign-in addresses. Null for no back link. */
+  appUrl: string | null;
   /**
-   * Sign-in, or null for a read-only board. Without `jwksUrl`, the board and the app share a secret
+   * Signed handoffs from the app, or null without them. Without `jwksUrl`, the board and the app share a secret
    * (CHERAMI_SECRET); with it, the app signs with a key pair and publishes its public keys there.
    */
   signIn: { signInUrl: string; adminUserIds: string[]; jwksUrl: string | null; issuer: string | null } | null;
+  /** OpenID Connect, instead of signed handoffs. With neither, the board is read-only. */
+  oidc?: OidcConfig | undefined;
 }
 
 /** The Workers compatibility date init writes. The Worker tests run at it too (vitest.config.ts). */
@@ -34,6 +46,7 @@ export const INIT_SCRIPTS = {
 };
 
 const DEFAULT_URL = "http://localhost:8787";
+const OIDC_DEFAULT_URL = "https://localhost:8787";
 const GUIDES = "https://github.com/woostack-labs/cherami/blob/main/apps/landing/content/docs/guides";
 
 /** The Worker and database name: lantern-feedback for Lantern. */
@@ -141,6 +154,10 @@ export function initFiles(answers: InitAnswers): Record<string, string> {
       ].join("\n")
     : `  // No host: a read-only board. Add one to let people sign in and post (see "Choose how people sign in").
 `;
+  const backLink =
+    answers.appUrl === null
+      ? ""
+      : `  backLink: { label: ${str(`Back to ${answers.name}`)}, href: ${str(answers.appUrl)} },\n`;
   return {
     "src/worker.ts": `// SPDX-License-Identifier: MIT
 import { createWorker } from "cherami";
@@ -186,9 +203,8 @@ export default defineConfig({
   name: ${str(answers.name)},
   label: "Feedback",
   logo: { src: "./logo.svg", alt: "" },
-  backLink: { label: ${str(`Back to ${answers.name}`)}, href: ${str(answers.appUrl)} },
-  theme: "./theme.css",
-${host}});
+${backLink}  theme: "./theme.css",
+${answers.oidc ? oidcLines(answers.oidc) : host}});
 `,
     "theme.css": `/* SPDX-License-Identifier: MIT */
 :root {
@@ -205,54 +221,89 @@ ${host}});
 }
 
 /** The questions, in the order they're asked. `flag` is the option that answers each one. */
-interface Question {
+export interface Question {
   key: string;
   flag: string;
   prompt: string;
-  fallback?: (answers: Record<string, string>) => string;
+  /** What to offer when `asking`, or to take with --yes. */
+  fallback?: (answers: Record<string, string>, asking: boolean) => string | undefined;
   when?: (answers: Record<string, string>) => boolean;
+  /** The answers to choose from, by number. */
+  choices?: { answer: string; text: string }[];
 }
+
+// These questions' defaults come from the app's address: without it, only it is missing.
+const isHandoff = (answers: Record<string, string>) => answers.signIn === "app" && answers.appUrl !== undefined;
 
 const QUESTIONS: Question[] = [
   { key: "name", flag: "--name", prompt: "Your app's name, shown in the board's header" },
+  {
+    key: "signIn",
+    flag: "--oidc-issuer, --sign-in or --no-sign-in",
+    prompt: "How do people sign in to post and vote?",
+    choices: [
+      {
+        answer: "oidc",
+        text: "OpenID Connect, through a sign-in provider. Only people with access can read the board. (Recommended for a new board)",
+      },
+      {
+        answer: "app",
+        text: "Signed handoffs, through an app that already signs people in. Everyone can read the board.",
+      },
+      { answer: "none", text: "They don't. The board is read-only." },
+    ],
+    // --yes keeps its first meaning: signed handoffs.
+    fallback: (_answers, asking) => (asking ? "oidc" : "app"),
+  },
   {
     key: "url",
     flag: "--url",
     prompt:
       "The board's address: its own host (https://feedback.example.com) or a path on your site (https://example.com/feedback)",
-    fallback: () => DEFAULT_URL,
+    fallback: (answers) => (isOidc(answers) ? OIDC_DEFAULT_URL : DEFAULT_URL),
   },
-  { key: "appUrl", flag: "--app-url", prompt: "Your app's address, for the back link and sign-in" },
   {
-    key: "signIn",
-    flag: "--sign-in or --no-sign-in",
-    prompt: "Do people sign in through your app to post and vote? (yes/no)",
-    fallback: () => "yes",
+    key: "appUrl",
+    flag: "--app-url",
+    prompt: "Your app's address, for the back link and sign-in",
+    when: (answers) => !isOidc(answers), // the board runs without a back link
   },
+  ...OIDC_QUESTIONS,
   {
     key: "signInUrl",
     flag: "--sign-in-url",
     prompt: "Your app's sign-in route, with {returnTo} (host.signInUrl)",
     fallback: (answers) => defaultSignInUrl(answers.appUrl!),
-    when: (answers) => isYes(answers.signIn!),
+    when: isHandoff,
   },
   {
     key: "admins",
     flag: "--admin",
     prompt: "Host user IDs that may moderate, comma-separated (blank for none)",
     fallback: () => "",
-    when: (answers) => isYes(answers.signIn!),
+    when: isHandoff,
   },
 ];
 
-const isYes = (answer: string) => /^(y|yes|true)$/i.test(answer.trim());
+/** The options for signed handoffs, which the config refuses beside `oidc`. */
+const HANDOFF_FLAGS: Record<string, string> = {
+  jwksUrl: "--jwks-url",
+  issuer: "--issuer",
+  signInUrl: "--sign-in-url",
+  admins: "--admin",
+};
 
 export interface InitOptions {
   cwd: string;
   /** Answers given as flags. `origin` is --origin, the earlier name for --url. */
   given: { [key in "name" | "url" | "origin" | "appUrl" | "jwksUrl" | "issuer" | "signInUrl"]?: string | undefined } & {
+    /** --sign-in for signed handoffs, --no-sign-in for a read-only board. */
     signIn?: boolean | undefined;
     admins?: string[] | undefined;
+    oidcIssuer?: string | undefined;
+    oidcClientId?: string | undefined;
+    oidcSubjects?: string[] | undefined;
+    oidcClaim?: string | undefined;
   };
   /** --yes: take the default for every answer that has one, and ask nothing. */
   yes: boolean;
@@ -267,34 +318,57 @@ export interface InitOptions {
 /** Collects the answers from flags, then defaults (--yes) or questions. */
 export async function collectAnswers(options: InitOptions): Promise<InitAnswers> {
   const answers: Record<string, string> = {};
-  const { origin, ...given } = options.given;
+  const { origin, signIn: handoffs, oidcSubjects, ...given } = options.given;
   if (origin !== undefined) {
     if (given.url !== undefined) throw new Error("cherami init: pass --url or --origin, not both");
     given.url = origin;
   }
   for (const [key, value] of Object.entries(given)) {
-    if (value === undefined) continue;
-    answers[key] = typeof value === "boolean" ? (value ? "yes" : "no") : Array.isArray(value) ? value.join(",") : value;
+    if (value !== undefined) answers[key] = Array.isArray(value) ? value.join(",") : value;
+  }
+  const handoffFlags = Object.entries(HANDOFF_FLAGS).flatMap(([key, flag]) =>
+    answers[key] === undefined ? [] : [flag],
+  );
+  if (handoffs !== undefined) answers.signIn = handoffs ? "app" : "none";
+  if ([given.oidcIssuer, given.oidcClientId, given.oidcClaim, oidcSubjects].some((value) => value !== undefined)) {
+    if (handoffs !== undefined) handoffFlags.unshift(handoffs ? "--sign-in" : "--no-sign-in");
+    if (handoffFlags.length > 0) {
+      throw new Error(
+        `cherami init: OIDC cannot be combined with legacy sign-in or private app drafts; leave out ${handoffFlags.join(", ")}`,
+      );
+    }
+    if (oidcSubjects && given.oidcClaim !== undefined) {
+      throw new Error("cherami init: pass --oidc-approved-subject or --oidc-eligibility-claim, not both");
+    }
+    answers.signIn = "oidc";
+    if (oidcSubjects) Object.assign(answers, { oidcMode: "standalone", oidcSubject: oidcSubjects[0] });
+    if (given.oidcClaim !== undefined) answers.oidcMode = "app-linked";
+  } else if (options.ask && handoffFlags.length > 0) {
+    answers.signIn ??= "app";
   }
   const missing: Question[] = [];
   for (const question of QUESTIONS) {
     if (answers[question.key] !== undefined) continue;
-    // The sign-in questions' defaults come from the app's address: without it, only it is missing.
-    if (question.when && (answers.appUrl === undefined || !question.when(answers))) continue;
-    const fallback = question.fallback?.(answers);
+    if (question.when && !question.when(answers)) continue;
+    const { choices } = question;
+    const fallback = question.fallback?.(answers, !options.yes);
     if (options.yes && fallback !== undefined) {
       answers[question.key] = fallback;
     } else if (options.ask && !options.yes) {
-      for (;;) {
-        const reply = (await options.ask(question.prompt, fallback)).trim();
-        if (!reply && fallback === undefined) continue; // no default: ask again
-        answers[question.key] = reply || fallback!;
-        break;
+      const list = choices?.map(({ text }, index) => `\n  ${index + 1}. ${text}`).join("");
+      const prompt = choices ? `${question.prompt}${list}\nEnter 1 to ${choices.length}` : question.prompt;
+      const offered = choices ? String(choices.findIndex(({ answer }) => answer === fallback) + 1) : fallback;
+      let answer: string | undefined;
+      // No default, or not one of the choices: ask again.
+      while (answer === undefined) {
+        const reply = (await options.ask(prompt, offered)).trim() || offered;
+        answer = choices ? choices[Number(reply) - 1]?.answer : reply;
       }
+      answers[question.key] = answer;
     } else {
       // Nothing to ask with: name every missing answer rather than wait on stdin.
       missing.push(question);
-      if (question.key === "signIn") answers.signIn = "no";
+      if (question.key === "signIn") answers.signIn = "none";
     }
   }
   if (missing.length > 0) {
@@ -306,18 +380,36 @@ export async function collectAnswers(options: InitOptions): Promise<InitAnswers>
     );
   }
   // --jwks-url and --issuer are never asked: a key pair is the advanced option ("Use a key pair").
-  const signIn = isYes(answers.signIn!)
-    ? {
-        jwksUrl: answers.jwksUrl ?? null,
-        issuer: answers.issuer ?? null,
-        signInUrl: answers.signInUrl!,
-        adminUserIds: (answers.admins ?? "")
-          .split(",")
-          .map((id) => id.trim())
-          .filter(Boolean),
-      }
-    : null;
-  return validate({ url: answers.url!, name: answers.name!, appUrl: answers.appUrl!, signIn });
+  const signIn =
+    answers.signIn === "app"
+      ? {
+          jwksUrl: answers.jwksUrl ?? null,
+          issuer: answers.issuer ?? null,
+          signInUrl: answers.signInUrl!,
+          adminUserIds: (answers.admins ?? "")
+            .split(",")
+            .map((id) => id.trim())
+            .filter(Boolean),
+        }
+      : null;
+  const board = validate({ url: answers.url!, name: answers.name!, appUrl: answers.appUrl ?? null, signIn });
+  if (!isOidc(answers)) return board;
+  const location = parseLocation(board.url, "--url");
+  const access =
+    answers.oidcMode === "app-linked"
+      ? { eligibilityClaim: answers.oidcClaim! }
+      : { approvedSubjects: oidcSubjects ?? [answers.oidcSubject!] };
+  const provider = { issuer: answers.oidcIssuer!, clientId: answers.oidcClientId!, access };
+  return { ...board, oidc: asInit(() => oidcConfig(provider, board.name, location, isLocal(location))) };
+}
+
+/** Runs one of the config's own checks, with its message as init's. */
+function asInit<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    throw new Error(`cherami init: ${(error as Error).message.replace(/^cherami: /, "")}`, { cause: error });
+  }
 }
 
 function validate(answers: InitAnswers): InitAnswers {
@@ -328,12 +420,8 @@ function validate(answers: InitAnswers): InitAnswers {
   };
   if (!answers.name.trim()) throw new Error("cherami init: --name can't be empty");
   url("--url", answers.url);
-  try {
-    parseLocation(answers.url, "--url");
-  } catch (error) {
-    throw new Error(`cherami init: ${(error as Error).message.replace(/^cherami: /, "")}`, { cause: error });
-  }
-  url("--app-url", answers.appUrl);
+  asInit(() => parseLocation(answers.url, "--url"));
+  if (answers.appUrl !== null) url("--app-url", answers.appUrl);
   if (answers.signIn) {
     if (answers.signIn.jwksUrl !== null) url("--jwks-url", answers.signIn.jwksUrl);
     // Any string can be the issuer (JWT's StringOrURI), as in host.issuer.
@@ -378,7 +466,7 @@ export async function init(options: InitOptions) {
     writeFileSync(join(cwd, path), text);
   }
   pkg.type = "module"; // Node loads the TypeScript config as a module.
-  pkg.scripts = { ...pkg.scripts, ...INIT_SCRIPTS };
+  pkg.scripts = { ...pkg.scripts, ...INIT_SCRIPTS, ...(answers.oidc ? { dev: OIDC_DEV_SCRIPT } : {}) };
   writeFileSync(packagePath, `${JSON.stringify(pkg, null, 2)}\n`);
   log(`cherami: wrote ${Object.keys(files).join(", ")}, and the dev and deploy scripts in package.json`);
   if (answers.signIn && !answers.signIn.jwksUrl) log(writeSecret(cwd));
@@ -406,9 +494,13 @@ function nextSteps(answers: InitAnswers, version: string) {
   const lines = [
     "",
     "Next steps:",
-    "  1. Run the board locally. This applies the migrations to a local database, then starts wrangler dev:",
-    "       pnpm dev",
-    "  2. Before you deploy:",
+    ...(answers.oidc
+      ? [...oidcSteps(answers.oidc, location, local, DEV_VARS), "  4. Before you deploy:"]
+      : [
+          "  1. Run the board locally. This applies the migrations to a local database, then starts wrangler dev:",
+          "       pnpm dev",
+          "  2. Before you deploy:",
+        ]),
     `     - Create the database and put the database_id it prints in wrangler.jsonc:`,
     `         pnpm exec wrangler d1 create ${worker}`,
     ...(local
@@ -425,6 +517,7 @@ function nextSteps(answers: InitAnswers, version: string) {
             `       The zone, ${zoneName(new URL(location.origin).hostname)}, must be on this Cloudflare account and its hostname proxied.`,
           ]
         : [`     - wrangler.jsonc gives the board ${new URL(location.origin).hostname} as a Custom Domain.`]),
+    ...(answers.oidc ? oidcDeployLines(local) : []),
     // A secret-only board can't start without its secret, so it's set before the first deploy.
     ...(answers.signIn && !answers.signIn.jwksUrl
       ? [

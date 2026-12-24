@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorker } from "../../src/worker/factory";
 import { OIDC_BOARD, OIDC_ELSEWHERE, OIDC_ISSUER } from "../fixtures/oidc-board";
+import { cookies, location, oidcBrowser } from "./oidc-browser";
 
 // OpenID Connect sign-in in the Workers runtime, at the compatibility date `cherami init` writes and
 // through the runtime's own fetch. The provider is outside the Worker: test/fixtures/oidc-outbound.ts.
-const { url, clientId, secret } = OIDC_BOARD;
+const { url, clientId } = OIDC_BOARD;
 const worker = createWorker({
   url,
   name: "Mossbell",
@@ -23,29 +23,8 @@ const worker = createWorker({
     eligibilityClaim: "mossbell_feedback_eligible",
   },
 });
-const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
-const bindings = { ...env, BOARD_OIDC_SECRET: secret };
-const send = (target: string, cookie = "") =>
-  worker.fetch!(new Request(target, { headers: { cookie } }) as never, bindings, ctx);
-
-const location = (response: Response) => response.headers.get("location")!;
-const cookies = (response: Response) =>
-  response.headers
-    .getSetCookie()
-    .map((cookie) => cookie.split(";")[0])
-    .join("; ");
+const { send, signIn } = oidcBrowser(worker, "BOARD_OIDC_SECRET");
 const redirectFrom = (path: string) => fetch(`${OIDC_ISSUER}/redirect?from=${path}`);
-
-/** Signs in as Rowan at the provider, as far as the board lets it: its last answer. */
-async function signIn() {
-  const started = await send(`${url}/api/auth/start`);
-  if (!location(started).startsWith(OIDC_ISSUER)) return started;
-  const form = await (await fetch(location(started))).text();
-  const transaction = /name="transaction" value="([^"]+)"/.exec(form)![1]!;
-  const body = new URLSearchParams({ transaction, person: "rowan" });
-  const chosen = await fetch(`${OIDC_ISSUER}/authorize`, { method: "POST", body, redirect: "manual" });
-  return send(location(chosen), cookies(started));
-}
 
 let log: ReturnType<typeof vi.spyOn>;
 beforeEach(async () => {

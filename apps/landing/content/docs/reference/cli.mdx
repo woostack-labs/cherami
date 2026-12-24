@@ -23,22 +23,50 @@ pnpm exec cherami init --name Lantern --url https://feedback.lantern.example \
   --app-url https://lantern.example --no-sign-in --yes
 ```
 
-It asks for each answer you leave out, or takes the default with `--yes`. Its sign-in options are for [signed handoffs](/docs/guides/signed-handoffs/). For OpenID Connect, use `--no-sign-in` and add [`oidc`](/docs/guides/openid-connect/) yourself.
+It asks for each answer you leave out, or takes the default with `--yes`.
 
-| Option                      | Sets                                                                         | Default                         |
-| --------------------------- | ---------------------------------------------------------------------------- | ------------------------------- |
-| `--name <name>`             | Your app's name                                                              | none                            |
-| `--url <url>`               | The board's address. `--origin` is the old name.                             | `http://localhost:8787`         |
-| `--app-url <url>`           | Your app's address                                                           | none                            |
-| `--sign-in`, `--no-sign-in` | Whether people sign in through your app                                      | `--sign-in`                     |
-| `--sign-in-url <url>`       | `host.signInUrl`                                                             | `/feedback/sign-in` in your app |
-| `--jwks-url <url>`          | `host.jwksUrl`, for a [key pair](/docs/guides/key-pair/) instead of a secret | none                            |
-| `--issuer <issuer>`         | `host.issuer`                                                                | none                            |
-| `--admin <id>`              | `host.adminUserIds`. Repeat it, or use commas.                               | none                            |
-| `--yes`, `-y`               | Every default, with no questions                                             |                                 |
-| `--force`                   | Replaces files that exist. Without it, `init` changes nothing and stops.     |                                 |
+| Option                      | Sets                                                                     | Default                                                 |
+| --------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `--name <name>`             | Your app's name                                                          | none                                                    |
+| `--url <url>`               | The board's address. `--origin` is the old name.                         | `http://localhost:8787`, or `https` with OpenID Connect |
+| `--app-url <url>`           | Your app's address, for the link back to it                              | none. With OpenID Connect, you can leave it out.        |
+| `--sign-in`, `--no-sign-in` | [Signed handoffs](#signed-handoffs), or a read-only board                | asks, or `--sign-in` with `--yes`                       |
+| `--yes`, `-y`               | Every default, with no questions                                         |                                                         |
+| `--force`                   | Replaces files that exist. Without it, `init` changes nothing and stops. |                                                         |
 
-With sign-in on, it puts a new random `CHERAMI_SECRET` in `.dev.vars`, or keeps the one there. It never prints it. It then prints the route your app needs, and what to do before you deploy.
+At the end, it prints what's left to do before you deploy.
+
+### OpenID Connect
+
+From v0.11.0, `init` sets up [OpenID Connect](/docs/guides/openid-connect/), the sign-in for new boards. Before that, use `--no-sign-in` and add `oidc` yourself.
+
+```sh
+pnpm exec cherami init --name Lantern --url https://feedback.lantern.example \
+  --oidc-issuer https://login.lantern.example --oidc-client-id feedback-board \
+  --oidc-approved-subject reader-001 --oidc-approved-subject reader-002 --yes
+```
+
+| Option                             | Sets                                                                                         |
+| ---------------------------------- | -------------------------------------------------------------------------------------------- |
+| `--oidc-issuer <url>`              | `oidc.issuer`, exactly as the provider gives it                                              |
+| `--oidc-client-id <id>`            | `oidc.clientId`                                                                              |
+| `--oidc-approved-subject <sub>`    | `oidc.approvedSubjects`, for a `standalone` board. Repeat it for each person.                |
+| `--oidc-eligibility-claim <claim>` | `oidc.eligibilityClaim`, for an `app-linked` board. The `--name` is then `oidc.appName` too. |
+
+Pass the first two and one of the others: none has a default. There's no option for the client secret. `init` prints where to put it, and the redirect URL to register at the provider. The other [`oidc` fields](/docs/reference/configuration/#openid-connect) are optional, so add them in the config.
+
+### Signed handoffs
+
+For an [existing app](/docs/guides/signed-handoffs/), with `--sign-in`:
+
+| Option                | Sets                                                                         | Default                         |
+| --------------------- | ---------------------------------------------------------------------------- | ------------------------------- |
+| `--sign-in-url <url>` | `host.signInUrl`                                                             | `/feedback/sign-in` in your app |
+| `--jwks-url <url>`    | `host.jwksUrl`, for a [key pair](/docs/guides/key-pair/) instead of a secret | none                            |
+| `--issuer <issuer>`   | `host.issuer`                                                                | none                            |
+| `--admin <id>`        | `host.adminUserIds`. Repeat it, or use commas.                               | none                            |
+
+It puts a new random `CHERAMI_SECRET` in `.dev.vars`, or keeps the one there. It never prints it. It then prints the route your app needs.
 
 ### What init writes
 
@@ -128,6 +156,36 @@ export default defineConfig({
 });
 ```
 
+With the [OpenID Connect options above](#openid-connect), there's no `.dev.vars` either, and the config is:
+
+```ts title="cherami.config.ts (OpenID Connect)"
+// SPDX-License-Identifier: MIT
+import { defineConfig } from "cherami/config";
+
+export default defineConfig({
+  url: "https://feedback.lantern.example",
+  name: "Lantern",
+  label: "Feedback",
+  logo: { src: "./logo.svg", alt: "" },
+  theme: "./theme.css",
+  oidc: {
+    // Needs a new, empty database. The first request ties it to this url, environment, mode, issuer
+    // and client, which can't change on it after that.
+    freshBoard: true,
+    environment: "production",
+    mode: "standalone",
+    issuer: "https://login.lantern.example",
+    clientId: "feedback-board",
+    // The name of the setting that holds the client secret, never the secret itself.
+    clientSecretEnv: "BOARD_OIDC_CLIENT_SECRET",
+    // Everyone with access, by the provider's ID for them (sub).
+    approvedSubjects: ["reader-001", "reader-002"],
+  },
+});
+```
+
+For a board on `localhost`, `environment` is `"local"`.
+
 ```css title="theme.css"
 /* SPDX-License-Identifier: MIT */
 :root {
@@ -149,6 +207,8 @@ export default defineConfig({
 "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
 "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy"
 ```
+
+With OpenID Connect, `dev` ends with `wrangler dev --local-protocol https`, because the board only signs people in over HTTPS.
 
 With a public `--url`, `wrangler.jsonc` also gets the board's `routes`: a Custom Domain, or [two routes for a path](/docs/guides/path/). For a path, check `zone_name` if your domain ends in two parts, such as `example.co.uk`.
 
@@ -190,9 +250,11 @@ Run it after every deploy. It exits with 1 when a step fails, and prints the fix
 | Board           | What it tests                                                                                |
 | --------------- | -------------------------------------------------------------------------------------------- |
 | Any             | The address, and the database through `/api/health`                                          |
-| OpenID Connect  | Nothing more. Sign in with a browser to test the provider.                                   |
+| OpenID Connect  | From v0.11.0, the provider's settings and keys, if you run it in the board's folder          |
 | Signed handoffs | Your sign-in route, its answer to a foreign `return_to`, automatic sign-in, and your key set |
 | With the secret | Also signs a test user, `cherami-check`, in and out, with a sign-in token and a launch link  |
+
+On an OpenID Connect board, it reads the provider's discovery document and keys with the board's own rules. It never uses the client secret or signs anyone in, so it can't test the client ID and secret, the registered redirect URL or who has access. It also runs on your computer, so it can't tell whether the board's server reaches the provider. [Sign in with a browser](/docs/guides/openid-connect/#4-check-it) to test those.
 
 | Option              | Default                                                                      |
 | ------------------- | ---------------------------------------------------------------------------- |

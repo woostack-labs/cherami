@@ -5,10 +5,10 @@
 // its public health route and the host app's sign-in route, asked as someone signed out. With the
 // shared secret it also signs a throwaway test user in and out, with a sign-in token and a launch
 // token. That user never posts, votes or moderates, and the check writes only what any sign-in
-// writes. On OIDC boards it checks only the board and database. The docs' sign-in problems page
-// lists each problem from here.
+// writes. On an OIDC board it reads the provider instead (check-oidc.ts), and signs nobody in. The
+// docs' sign-in problems page lists each problem from here.
 import { parseLocation, type BoardLocation } from "../config/location.ts";
-import type { PublicConfig } from "../config/types.ts";
+import type { CheramiConfig, PublicConfig } from "../config/types.ts";
 import {
   createLaunchUrl,
   LAUNCH_PARAM,
@@ -18,6 +18,7 @@ import {
   PROMPT_PARAM,
   STATE_PARAM,
 } from "../host/index.ts";
+import { checkProvider } from "./check-oidc.ts";
 
 export type StepStatus = "pass" | "fail" | "skip";
 
@@ -71,6 +72,38 @@ export const PROBLEMS = {
   storageBinding: {
     problem: "The database isn't available for this board's sign-in mode",
     fix: "For OIDC, apply migration 0008 and use the dedicated database for this board URL, environment, issuer and client. Don't point legacy boards at OIDC databases.",
+  },
+  providerUnreachable: {
+    problem: "The OpenID Connect provider can't be reached from this computer",
+    fix: "Check oidc.issuer, and that the provider is running. If you made its certificate yourself, name the file in NODE_EXTRA_CA_CERTS. A provider only the board's server can reach fails here too.",
+  },
+  providerDiscovery: {
+    problem: "The provider has no discovery document for this issuer",
+    fix: "Set oidc.issuer to the provider's exact issuer: that address plus /.well-known/openid-configuration must answer 200 with JSON. A changed issuer needs a new, empty database, because the first request ties the board's to the old one.",
+  },
+  providerIssuer: {
+    problem: "Wrong issuer: the provider's discovery document names another",
+    fix: "Set oidc.issuer to the provider's issuer, character for character, with or without the slash at the end. It then needs a new, empty database, because the first request ties the board's to the old one.",
+  },
+  providerRedirects: {
+    problem: "The provider answers with a redirect, which the board never follows",
+    fix: "Set oidc.issuer to the provider's own issuer, not an address that redirects to it, and give the board a new, empty database. If the key address redirects, that's for the provider to change.",
+  },
+  providerEndpoints: {
+    problem: "The provider uses an address the board doesn't allow",
+    fix: "If the provider's documentation gives this address, add its origin to oidc.endpointOrigins, then build and deploy the board. It must be https.",
+  },
+  providerUnsupported: {
+    problem: "The provider lacks something the board needs",
+    fix: "Turn it on at the provider, or use another. The board needs the authorization code flow with S256 PKCE, ID tokens signed with a public-key algorithm, and client_secret_basic or client_secret_post.",
+  },
+  providerClientAuth: {
+    problem: "The provider doesn't take the client secret the way the board sends it",
+    fix: "Set oidc.clientAuth to the way the provider lists, client_secret_basic or client_secret_post, then build and deploy the board.",
+  },
+  providerKeys: {
+    problem: "The provider's signing keys aren't usable",
+    fix: "The jwks_uri in its discovery document must answer 200 with a JSON key set that has a public key for one of its ID token algorithms.",
   },
   signInOff: {
     problem: "Sign-in isn't configured on the board",
@@ -150,7 +183,7 @@ export const PROBLEMS = {
   },
 } as const satisfies Record<string, { problem: string; fix: string }>;
 
-type Problem = keyof typeof PROBLEMS;
+export type Problem = keyof typeof PROBLEMS;
 
 export interface CheckOptions {
   /** The board's address, as people open it: its own host or a path. */
@@ -163,6 +196,8 @@ export interface CheckOptions {
   jwksUrl?: string | undefined;
   /** The algorithms the board accepts with a key pair (`host.algorithms`). */
   algorithms?: readonly string[] | undefined;
+  /** The board's own cherami.config.ts, when the check runs in its folder: the OpenID Connect provider to check. */
+  config?: CheramiConfig | undefined;
 }
 
 export interface CheckDeps {
@@ -172,16 +207,18 @@ export interface CheckDeps {
 }
 
 // What a network failure says, without the request (or anything in it).
-const reason = (error: unknown): string => {
+export const reason = (error: unknown, timeout = TIMEOUT): string => {
   const cause = (error as { cause?: { code?: unknown; message?: unknown } } | null)?.cause;
   if (typeof cause?.code === "string") return cause.code;
-  if (error instanceof Error && error.name === "TimeoutError") return `no answer within ${TIMEOUT / 1000} seconds`;
+  if ([error, cause].some((thrown) => thrown instanceof Error && thrown.name === "TimeoutError")) {
+    return `no answer within ${timeout / 1000} seconds`;
+  }
   if (typeof cause?.message === "string") return cause.message;
   return error instanceof Error ? error.message : String(error);
 };
 
 /** A URL without its query and fragment, for a detail line. */
-const short = (url: string) => url.split(/[?#]/)[0]!;
+export const short = (url: string) => url.split(/[?#]/)[0]!;
 
 const randomId = () => `cherami-check-${crypto.randomUUID().replace(/-/g, "")}`;
 
@@ -268,7 +305,7 @@ export async function checkBoard(options: CheckOptions, deps: CheckDeps = {}): P
   const configuredSignIn = "Sign-in is configured";
   if (signIn?.method === "oidc") {
     pass(configuredSignIn, "OpenID Connect");
-    skip("Provider sign-in", "not verified; sign in from the board in a browser to check the board and account");
+    await checkProvider(board, options.config, fetchImpl, { pass, skip, fail });
     return steps;
   }
   if (!signIn) {

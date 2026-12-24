@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 import { cheramiConfig } from "./build/cherami-config.ts";
 import { COMPATIBILITY_DATE } from "./src/cli/init.ts";
+import { initConfigs } from "./test/fixtures/init-oidc.ts";
 import { oidcOutbound } from "./test/fixtures/oidc-outbound.ts";
 
 const exampleConfig = "../../examples/demo-host/cherami.config.ts";
@@ -17,6 +18,7 @@ export default defineConfig({
       {
         plugins: [
           cheramiConfig({ configPath: keyPairConfig }),
+          initConfigs(),
           // The library has no wrangler config of its own: the board app (apps/app) has the dev one.
           cloudflareTest(async () => ({
             main: "./src/worker/index.ts",
