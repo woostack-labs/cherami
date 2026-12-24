@@ -12,7 +12,7 @@ import { SignInButton } from "./SignInSheet";
 export function SignInNotice() {
   const { labels } = useConfig();
   const auth = useAuth();
-  if (!auth.notice) return null;
+  if (!auth.notice || auth.notice === "ended") return null;
   if (auth.notice === "progress") {
     return (
       <div className="ca-notice-slot">

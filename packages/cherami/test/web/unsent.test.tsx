@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { publicConfig, resolveConfig } from "../../src/config/resolve";
@@ -63,7 +63,17 @@ function load(path: string, viewer = jamie) {
   history.replaceState(null, "", path);
   render(<App config={config} viewer={viewer} />);
 }
-const signInPage = () => screen.findByText("Sign in to open this board.");
+/** The plain sign-in page, with its one button and no notice. */
+async function signInPage() {
+  await screen.findByText("Sign in to open this board.");
+  expect(screen.getAllByRole("button", { name: /^Sign in/ })).toHaveLength(1);
+  expect(screen.queryByText("Please sign in again")).toBeNull();
+}
+/** That page once the session ended: focus on its heading tells a screen reader. */
+async function sessionEndedPage() {
+  await signInPage();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
+}
 const openNewPost = async () => userEvent.click(await screen.findByRole("button", { name: "New post" }));
 const commentBox = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Add a comment" });
 
@@ -72,7 +82,7 @@ describe("text in a form when an OpenID Connect session ends", () => {
     load("/posts/1");
     await userEvent.type(await commentBox(), "Six weeks, please");
     await userEvent.click(screen.getByRole("button", { name: "Comment" }));
-    await signInPage();
+    await sessionEndedPage();
 
     load("/posts/1");
     expect((await commentBox()).value).toBe("Six weeks, please");
@@ -84,7 +94,7 @@ describe("text in a form when an OpenID Connect session ends", () => {
     load("/posts/1");
     await userEvent.type(await commentBox(), "Six weeks, please");
     await userEvent.click(screen.getAllByRole("button", { name: /^Vote for/ })[0]!);
-    await signInPage();
+    await sessionEndedPage();
 
     const rowan = { displayName: "Rowan Vale", admin: false };
     load("/", rowan);
@@ -99,7 +109,7 @@ describe("text in a form when an OpenID Connect session ends", () => {
     await openNewPost();
     await userEvent.type(await screen.findByRole("textbox", { name: "Title" }), "Open on Sundays");
     await userEvent.click(screen.getByRole("button", { name: "Post" }));
-    await signInPage();
+    await sessionEndedPage();
 
     load("/");
     await openNewPost();
@@ -115,7 +125,7 @@ describe("text in a form when an OpenID Connect session ends", () => {
       history.pushState(null, "", "/?sort=new");
       dispatchEvent(new PopStateEvent("popstate"));
     });
-    await signInPage();
+    await sessionEndedPage();
 
     failing = null;
     load("/?sort=new");
@@ -130,7 +140,6 @@ describe("text in a form when an OpenID Connect session ends", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     await signInPage();
     expect(sessionStorage).toHaveLength(0);
-    expect(screen.queryByText("Please sign in again")).toBeNull();
   });
 });
 
@@ -143,14 +152,14 @@ describe("a load refused because an OpenID Connect session ended", () => {
     const more = await screen.findByRole("button", { name: new RegExp(name) });
     failing = refused;
     await userEvent.click(more);
-    await signInPage();
+    await sessionEndedPage();
     expect(screen.queryByText(/Couldn’t load/)).toBeNull();
   });
 
   it.each(["/", "/?q=loans", "/posts/1"])("shows the sign-in page on opening %s", async (path) => {
     failing = refused;
     load(path);
-    await signInPage();
+    await sessionEndedPage();
     expect(screen.queryByText(/Couldn’t load/)).toBeNull();
   });
 

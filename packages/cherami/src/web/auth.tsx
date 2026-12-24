@@ -99,7 +99,8 @@ export function takeLaunch(): string | null {
   return token || null;
 }
 
-export type Notice = "progress" | "again" | "unavailable" | "refused" | null;
+/** `ended`: the session ended on an OpenID Connect board, which shows its sign-in page and no notice. */
+export type Notice = "progress" | "again" | "unavailable" | "refused" | "ended" | null;
 
 /** A toast's optional action, such as Undo after hiding a post. */
 export interface ToastAction {
@@ -563,12 +564,13 @@ export function AuthProvider(props: {
         if (banner?.acted) changeBanner(null);
       },
       sessionEnded: () => {
-        if (config.signIn?.method === "oidc") keepUnsent();
+        const oidc = config.signIn?.method === "oidc";
+        if (oidc) keepUnsent();
         if (config.appDetails) invalidatePrivate();
         changeBanner(null);
         setViewer(null);
         setGeneration((n) => n + 1);
-        setNotice("again");
+        setNotice(oidc ? "ended" : "again");
       },
       adminRefused: () => {
         if (config.appDetails) invalidatePrivate();
