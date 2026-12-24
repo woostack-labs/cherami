@@ -40,19 +40,20 @@ Boards on 0.9.0 need no config change. Every board needs the new migration, `000
 
 3. Check the live board: `pnpm exec cherami check <board url>`.
 
-If you added the `fetch_redirect_error` compatibility flag to `wrangler.jsonc` to get OpenID Connect sign-in working, you no longer need it. It does no harm, so it can stay.
+If you added the `fetch_redirect_error` compatibility flag to `wrangler.jsonc` to get OpenID Connect sign-in working, remove it after the upgrade. The board no longer needs it, and once your compatibility date is 2026-12-22 or later, the local Workers runtime reports it as an error.
 
 A board on 0.5.0 or later can come straight to 0.10.0 with the same steps, which apply every migration it's missing. Read the upgrade notes of the versions in between.
 
-To go back, redeploy 0.9.0 and leave the database migrated: 0.9.0 runs on the new tables. It doesn't check for erased people, so wait two and a half minutes after the last erase; the [guide](https://landing.cher-ami.workers.dev/docs/guides/erase-person/#what-goes-and-what-stays) says more. A Cloudflare board that uses OpenID Connect needs the `fetch_redirect_error` flag again on 0.9.0.
+To go back, redeploy 0.9.0 and leave the database migrated: 0.9.0 runs on the new tables. If you've erased anyone, first call `erasePerson` again for every erase that threw, until it returns. 0.9.0 can't finish an erase that ended with `erase_incomplete`, so that person's image files stay in your storage until you're back on 0.10.0 and repeat the call. Then wait two and a half minutes after the last erase, because 0.9.0 doesn't check for erased people; the [guide](https://landing.cher-ami.workers.dev/docs/guides/erase-person/#what-goes-and-what-stays) says more. On 0.9.0, a Cloudflare board that uses OpenID Connect needs the `fetch_redirect_error` flag again if its compatibility date is before 2026-12-22.
 
 #### If you wrote your own adapter
 
-Nothing is needed: without the new methods your adapter keeps working, and erasing answers with a clear error. To support erasing, a database adapter adds `erasure` (`ErasureRecords`), on the tables in `0009_erase_person.sql`, and an auth adapter adds `verifyErase`. `verifyHandoff` and `verifyLaunch` then also return `issuedAt`: without it, someone just erased can't sign in again for a few minutes. `databaseContract` in `cherami/testing` checks `erasure` when your adapter has it. [Adapter interfaces](https://landing.cher-ami.workers.dev/docs/reference/adapters/#erasurerecords) says what each must do.
+Nothing is needed: without the new methods your adapter keeps working, and erasing answers with a clear error. To support erasing, a database adapter adds `erasure` (`ErasureRecords`), on the tables in `0009_erase_person.sql`, and an auth adapter adds `verifyErase`. `verifyHandoff` and `verifyLaunch` then also return `issuedAt`: without it, someone just erased can't sign in again for a few minutes. If your adapters also support `appDetails`, `verifyDraftRegistration` must return `issuedAt` too, or that person can't open a draft for as long, and `stage(draft, credential)` must refuse a person erased at or after `credential.issuedAt`. `databaseContract` in `cherami/testing` checks `erasure` when your adapter has it. [Adapter interfaces](https://landing.cher-ami.workers.dev/docs/reference/adapters/#erasurerecords) says what each must do.
 
 ### Fixed
 
 - **OpenID Connect sign-in on Cloudflare boards made by `cherami init`.** The board couldn't reach any provider at the compatibility date `init` writes, or at any other before 2026-12-22 in your own Worker, and its log said `sign-in unavailable (discovery: no error code)`. The board still refuses a redirect from the provider's discovery, key or token address and never follows one. ([#109](https://github.com/woostack-labs/cherami/issues/109))
+- **An image upload that is cut off no longer leaves a file without a record.** The board used to store the file first, so one cut off at the wrong moment left a file it could never find or delete. It now records the upload first, and deletes it like any other image that never made it into a post. Files left by older versions stay; [Erase a person](https://landing.cher-ami.workers.dev/docs/guides/erase-person/#image-files-it-can-leave-behind) says how to find them.
 
 ### Added
 
