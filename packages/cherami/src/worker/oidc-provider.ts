@@ -7,7 +7,8 @@ import type { OidcConfig } from "../config/oidc.ts";
 
 /** An address the board may use: https, on the issuer's origin or one in `endpointOrigins`. Null for any other. */
 function trusted(config: OidcConfig, target: string | URL | undefined): URL | null {
-  if (!target || !URL.canParse(target)) return null;
+  // A discovery document can hold any JSON here, whatever the type says.
+  if (!(typeof target === "string" || target instanceof URL) || !URL.canParse(target)) return null;
   const url = new URL(target);
   const origins = [new URL(config.issuer).origin, ...(config.endpointOrigins ?? [])];
   if (url.protocol !== "https:" || url.username || url.password || url.hash || !origins.includes(url.origin)) {
@@ -46,7 +47,8 @@ export function providerProblems(config: OidcConfig, provider: client.Configurat
   if (metadata.issuer !== config.issuer) {
     problems.push({ problem: "providerIssuer", detail: `the provider's issuer is ${metadata.issuer}` });
   }
-  if (!metadata.supportsPKCE("S256")) {
+  const pkce: unknown = metadata.code_challenge_methods_supported;
+  if (!(Array.isArray(pkce) || typeof pkce === "string") || !metadata.supportsPKCE("S256")) {
     problems.push({ problem: "providerUnsupported", detail: "code_challenge_methods_supported doesn't list S256" });
   }
   const refused = (["authorization_endpoint", "token_endpoint", "jwks_uri"] as const)

@@ -29,7 +29,7 @@ describe("a board cherami init set up with OpenID Connect, on Workers", () => {
     const finished = await signIn();
     expect(location(finished)).toBe(`${url}/`);
     expect(await (await send(`${url}/api/session`, cookies(finished))).json()).toEqual({
-      viewer: { displayName: "Rowan Vale", admin: false },
+      viewer: { id: expect.any(Number), displayName: "Rowan Vale", admin: false },
     });
     expect(location(await signIn("eli"))).toBe(`${url}/?cherami_sign_in=denied`);
   });

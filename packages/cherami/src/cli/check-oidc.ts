@@ -20,9 +20,9 @@ type Failure = [problem: Problem, detail: string];
 
 /** As long as the board waits for the provider. */
 const TIMEOUT = 8_000;
-/** The public-key algorithms the board's OpenID client verifies ID tokens with, and the curve each needs. */
-const ALGORITHM = /^(RS|PS|ES)(256|384|512)$|^Ed(DSA|25519)$/;
-const KEY_TYPE: Record<string, string> = { RS: "RSA", PS: "RSA", ES: "EC", Ed: "OKP" };
+/** The public-key algorithms the board's OpenID client verifies ID tokens with, and the key and curve each needs. */
+const ALGORITHM = /^(RS|PS|ES)(256|384|512)$|^Ed(DSA|25519)$|^ML-DSA-(44|65|87)$/;
+const KEY_TYPE: Record<string, string> = { RS: "RSA", PS: "RSA", ES: "EC", Ed: "OKP", ML: "AKP" };
 const CURVE: Record<string, string> = {
   ES256: "P-256",
   ES384: "P-384",
@@ -75,16 +75,19 @@ function answerFailure(response: Response, otherwise: Problem): Failure {
   if (response.status >= 300 && response.status < 400) {
     return ["providerRedirects", `HTTP ${response.status}${location ? ` to ${short(location)}` : ""}`];
   }
-  return [otherwise, response.status === 200 ? "it isn't JSON" : `HTTP ${response.status}`];
+  if (response.status !== 200) return [otherwise, `HTTP ${response.status}`];
+  const type = response.headers.get("content-type")?.split(";")[0]!.trim().toLowerCase();
+  return [otherwise, !type || type.endsWith("json") ? "it isn't JSON" : `it's ${type}, not JSON`];
 }
 
 /** Names why the board's OpenID client couldn't read the discovery document. */
 function discoveryFailure(error: unknown): Failure {
-  const { code, cause } = error as { code?: unknown; cause?: unknown };
+  const { code, cause, input } = error as { code?: unknown; cause?: unknown; input?: unknown };
   if (cause instanceof Response) return answerFailure(cause, "providerDiscovery");
   if (code === "OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED") {
     return ["providerIssuer", `the provider's issuer is ${(cause as { body: { issuer: string } }).body.issuer}`];
   }
+  if (code === "ERR_INVALID_URL") return ["providerIssuer", `the provider's issuer is ${input}`];
   if (code === "OAUTH_PARSE_ERROR" || code === "OAUTH_INVALID_RESPONSE") {
     return ["providerDiscovery", "the answer isn't a discovery document"];
   }
@@ -119,17 +122,40 @@ function unsupported(config: OidcConfig, metadata: Readonly<client.ServerMetadat
   return failures;
 }
 
-/** The algorithms the provider signs ID tokens with that the board accepts: RS256 when it doesn't say. */
-const algorithms = (metadata: Readonly<client.ServerMetadata>) =>
-  (metadata.id_token_signing_alg_values_supported ?? ["RS256"]).filter((alg) => ALGORITHM.test(alg));
+/** The algorithms the provider signs ID tokens with that the board accepts: RS256 when it doesn't list any. */
+const algorithms = ({ id_token_signing_alg_values_supported: list }: Readonly<client.ServerMetadata>) =>
+  (Array.isArray(list) ? list : ["RS256"]).filter((alg) => typeof alg === "string" && ALGORITHM.test(alg));
 
-/** Whether the board's OpenID client would verify a token signed with `alg` with this key. */
-const verifies = (key: JsonWebKey & { use?: string }, alg: string) =>
-  key.kty === KEY_TYPE[alg.slice(0, 2)] &&
-  (key.alg === undefined || key.alg === alg) &&
-  (key.use === undefined || key.use === "sig") &&
-  (key.key_ops === undefined || key.key_ops.includes("verify")) &&
-  (CURVE[alg] === undefined || key.crv === CURVE[alg]);
+/** Whether the board's OpenID client would verify a token signed with `alg` with this key, which can hold any JSON. */
+async function verifies({ ext: _ext, key_ops, use, ...key }: Record<string, unknown>, alg: string) {
+  if (
+    key.kty !== KEY_TYPE[alg.slice(0, 2)] ||
+    (key.alg !== undefined && key.alg !== alg) ||
+    (use !== undefined && use !== "sig") ||
+    (CURVE[alg] !== undefined && key.crv !== CURVE[alg])
+  ) {
+    return false;
+  }
+  // The client takes null as no list, and stops on anything without `includes`.
+  const listed = Array.isArray(key_ops) || typeof key_ops === "string";
+  if (key_ops !== undefined && key_ops !== null && !(listed && key_ops.includes("verify"))) return false;
+  const hash = `SHA-${alg.slice(-3)}`;
+  const algorithm = {
+    RS: { name: "RSASSA-PKCS1-v1_5", hash },
+    PS: { name: "RSA-PSS", hash },
+    ES: { name: "ECDSA", namedCurve: CURVE[alg]! },
+    Ed: "Ed25519",
+  }[alg.slice(0, 2)];
+  try {
+    const imported = await crypto.subtle.importKey("jwk", key, algorithm ?? alg, true, ["verify"]);
+    return !((imported.algorithm as RsaKeyAlgorithm).modulusLength < 2048);
+  } catch {
+    return false;
+  }
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Why the board couldn't verify the provider's ID tokens with its key set; null when it can. */
 async function keysFailure(
@@ -138,7 +164,7 @@ async function keysFailure(
   fetchImpl: typeof fetch,
 ): Promise<Failure | null> {
   let response: Response;
-  let set: { keys?: unknown } | null;
+  let body: string;
   try {
     response = await providerFetch(config, fetchImpl)(metadata.jwks_uri!, {
       method: "GET",
@@ -147,17 +173,22 @@ async function keysFailure(
       redirect: "manual",
       signal: AbortSignal.timeout(TIMEOUT),
     });
-    const type = response.headers.get("content-type")?.split(";")[0]!.trim().toLowerCase();
-    if (response.status !== 200 || (type !== "application/json" && type !== "application/jwk-set+json")) {
-      return answerFailure(response, "providerKeys");
-    }
-    set = (await response.json().catch(() => null)) as typeof set;
+    if (response.status !== 200) return answerFailure(response, "providerKeys");
+    body = await response.text();
   } catch (error) {
     return ["providerUnreachable", `${short(metadata.jwks_uri!)}: ${reason(error, TIMEOUT)}`];
   }
+  let set: unknown;
+  try {
+    set = JSON.parse(body);
+  } catch {
+    return answerFailure(response, "providerKeys");
+  }
+  // One entry that isn't an object, and the board refuses the whole set.
+  if (!isObject(set) || !Array.isArray(set.keys) || !set.keys.every(isObject)) {
+    return ["providerKeys", "it isn't a key set"];
+  }
   const algs = algorithms(metadata);
-  const usable =
-    Array.isArray(set?.keys) &&
-    set.keys.some((key: unknown) => typeof key === "object" && key !== null && algs.some((alg) => verifies(key, alg)));
-  return usable ? null : ["providerKeys", `no key for ${algs.join(", ")}`];
+  for (const key of set.keys) for (const alg of algs) if (await verifies(key, alg)) return null;
+  return ["providerKeys", `no key for ${algs.join(", ")}`];
 }

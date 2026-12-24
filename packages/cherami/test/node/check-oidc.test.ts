@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import { createClient, type Client } from "@libsql/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkBoard, PROBLEMS, type CheckOptions } from "../../src/cli/check";
 import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import type { CheramiConfig } from "../../src/config/types";
@@ -31,6 +32,8 @@ let clients: Client[] = [];
 afterEach(() => {
   for (const client of clients) client.close();
   clients = [];
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 interface Setup {
@@ -39,11 +42,13 @@ interface Setup {
   metadata?: Record<string, unknown>;
   /** Answers one of the provider's addresses instead of it. */
   answers?: Record<string, () => Response | Promise<Response>>;
+  /** Answers the provider's key address, given its real key. */
+  keys?: (key: Record<string, unknown>) => Response;
   options?: Partial<CheckOptions>;
 }
 
 /** Checks a board with `config`, and what the provider got. */
-async function run({ config = board(), metadata = {}, answers = {}, options }: Setup = {}) {
+async function run({ config = board(), metadata = {}, answers = {}, keys, options }: Setup = {}) {
   const client = createClient({ url: ":memory:" });
   clients.push(client);
   await migrate(libsqlTarget(client), "src/worker/d1/migrations");
@@ -55,25 +60,31 @@ async function run({ config = board(), metadata = {}, answers = {}, options }: S
   });
   const provider = await fixtureIssuer(OIDC_ISSUER, { [clientId]: { callback, secret, auth: "basic" } });
   const requests: Request[] = [];
-  const steps = await checkBoard(
-    { url, config, ...options },
-    {
-      fetch: async (input, init) => {
-        const request = new Request(input as string, init);
-        const { origin, pathname } = new URL(request.url);
-        if (origin === new URL(url).origin) return handler(request);
-        requests.push(request);
-        if (origin !== OIDC_ISSUER) throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } });
-        if (answers[pathname]) return answers[pathname]();
-        const response = await provider.fetch(request);
-        return pathname === DISCOVERY
-          ? Response.json({ ...((await response.json()) as object), ...metadata })
-          : response;
-      },
-    },
-  );
+  const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const { origin, pathname } = new URL(request.url);
+    if (origin === new URL(url).origin) return handler(request);
+    requests.push(request);
+    if (origin !== OIDC_ISSUER) throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } });
+    if (answers[pathname]) return answers[pathname]();
+    const response = await provider.fetch(request);
+    if (pathname === "/keys" && keys) return keys(((await response.json()) as { keys: [object] }).keys[0] as never);
+    return pathname === DISCOVERY ? Response.json({ ...((await response.json()) as object), ...metadata }) : response;
+  };
+  const steps = await checkBoard({ url, config, ...options }, { fetch: fetchImpl as typeof fetch });
+  /** Whether the board signs Rowan in with this provider. */
+  const signsIn = async () => {
+    vi.stubGlobal("fetch", fetchImpl);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const started = await handler(new Request(`${url}/api/auth/start`));
+    const target = started.headers.get("location")!;
+    if (!target.startsWith(OIDC_ISSUER)) return false;
+    const headers = { cookie: started.headers.get("set-cookie")!.split(";")[0]! };
+    const finished = await handler(new Request(provider.authorize(new URL(target), "rowan"), { headers }));
+    return finished.headers.get("location") === `${url}/`;
+  };
   const failures = steps.filter(({ status }) => status === "fail").map(({ problem, detail }) => [problem, detail]);
-  return { steps, failures, requests, client };
+  return { steps, failures, requests, client, signsIn };
 }
 
 describe("cherami check on an OpenID Connect board", () => {
@@ -131,7 +142,7 @@ describe("cherami check on an OpenID Connect board", () => {
       "a web page instead",
       { answers: { [DISCOVERY]: () => new Response("<html>") } },
       providerDiscovery,
-      "it isn't JSON",
+      "it's text/plain, not JSON",
     ],
     ["an unreachable provider", { config: board({ issuer: OIDC_ELSEWHERE }) }, providerUnreachable, "ENOTFOUND"],
     ...[DISCOVERY, "/keys"].map((path): (typeof cases)[number] => [
@@ -199,6 +210,51 @@ describe("cherami check on an OpenID Connect board", () => {
     const { steps, failures } = await run(setup);
     expect(failures).toEqual([[problem, detail]]);
     expect(steps.at(-1)).toMatchObject({ status: "skip", title: "Signing in" });
+  });
+
+  const { n, e } = generateKeyPairSync("rsa", { modulusLength: 1024 }).publicKey.export({ format: "jwk" });
+  const served = (type: string) => (key: object) =>
+    new Response(JSON.stringify({ keys: [key] }), { headers: { "content-type": type } });
+  const odd: [name: string, works: boolean, setup: Setup][] = [
+    ["keys served as text/plain", true, { keys: served("text/plain") }],
+    ["keys served as application/octet-stream", true, { keys: served("application/octet-stream") }],
+    ["key_ops null", true, { keys: (key) => Response.json({ keys: [{ ...key, key_ops: null }] }) }],
+    ["key_ops as a string", true, { keys: (key) => Response.json({ keys: [{ ...key, key_ops: "verify" }] }) }],
+    ["key_ops as a number", false, { keys: (key) => Response.json({ keys: [{ ...key, key_ops: 5 }] }) }],
+    ["key_ops without verify", false, { keys: (key) => Response.json({ keys: [{ ...key, key_ops: ["sign"] }] }) }],
+    ["an unusable key first", true, { keys: (key) => Response.json({ keys: [{ kty: "EC", key_ops: 5 }, key] }) }],
+    ["a key for encryption", false, { keys: (key) => Response.json({ keys: [{ ...key, use: "enc" }] }) }],
+    ["a key without its modulus", false, { keys: ({ n: _n, ...key }) => Response.json({ keys: [key] }) }],
+    ["a 1024-bit key", false, { keys: (key) => Response.json({ keys: [{ ...key, n, e }] }) }],
+    ["an entry that isn't a key", false, { keys: (key) => Response.json({ keys: [key, null] }) }],
+    ["a key set that is null", false, { keys: () => Response.json(null) }],
+    ["a key set without keys", false, { keys: () => Response.json({ keys: {} }) }],
+    ["a web page for the key set", false, { keys: () => new Response("<html>") }],
+    ["algorithms as a string", true, { metadata: { id_token_signing_alg_values_supported: "ES256" } }],
+    ["algorithms null", true, { metadata: { id_token_signing_alg_values_supported: null } }],
+    ["no algorithm in the list", false, { metadata: { id_token_signing_alg_values_supported: [null, ["RS256"]] } }],
+    ["the other lists as strings", true, { metadata: { response_types_supported: "code", grant_types_supported: 5 } }],
+    ["PKCE methods as a string", true, { metadata: { code_challenge_methods_supported: "S256" } }],
+    ["PKCE methods as a number", false, { metadata: { code_challenge_methods_supported: 5 } }],
+    ["the key address in a list", false, { metadata: { jwks_uri: [`${OIDC_ISSUER}/keys`] } }],
+    ["the token address in a list", false, { metadata: { token_endpoint: [`${OIDC_ISSUER}/token`] } }],
+    ["an address that is an object", false, { metadata: { authorization_endpoint: {} } }],
+    ["an issuer that isn't a URL", false, { metadata: { issuer: "login" } }],
+    ["an issuer that is a number", false, { metadata: { issuer: 5 } }],
+    ["a discovery document that is a list", false, { answers: { [DISCOVERY]: () => Response.json([]) } }],
+  ];
+  it.each(odd)("agrees with a sign-in on the board: %s", async (_name, works, setup) => {
+    const { steps, failures, signsIn } = await run(setup);
+    expect(steps.at(-1)).toMatchObject({ title: "Signing in" });
+    expect({ check: failures.length === 0, board: await signsIn() }).toEqual({ check: works, board: works });
+  });
+
+  it("names an issuer that isn't a URL, and what came instead of the keys", async () => {
+    expect((await run({ metadata: { issuer: "login" } })).failures).toEqual([
+      [providerIssuer.problem, "the provider's issuer is login"],
+    ]);
+    const page = () => new Response("<html>", { headers: { "content-type": "text/html" } });
+    expect((await run({ keys: page })).failures).toEqual([[providerKeys.problem, "it's text/html, not JSON"]]);
   });
 
   it("accepts endpoints the config allows and the way it sends the secret", async () => {
