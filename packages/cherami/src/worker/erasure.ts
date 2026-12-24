@@ -4,10 +4,9 @@
 // person or a board admin, whose cookie this route doesn't read.
 import type { Context, Hono } from "hono";
 import { ERASE_PATH } from "../host/erase";
-import { limited, noStore, type AppEnv } from "./app-request";
+import { limited, noStore, readJson, type AppEnv } from "./app-request";
 import { InvalidHandoff, SignInUnavailable, type Erasure, type VerifiedUser } from "./auth";
 import type { Board } from "./board";
-import { readCappedJson } from "./feedback-drafts";
 import { CLOCK_SKEW, MAX_TOKEN_LIFETIME, normalizeDisplayName } from "./handoff";
 import { sha256 } from "./session";
 
@@ -73,7 +72,7 @@ export function eraseRoutes(app: Hono<AppEnv>, pruneAfterWrite: (c: Context<AppE
       console.warn("cherami: rejected erase token:", why);
       return c.json({ error: "invalid_erase_token" }, 401, noStore);
     };
-    const body = (await readCappedJson(c, 8192)) as { token?: unknown } | undefined;
+    const body = (await readJson(c)) as { token?: unknown } | undefined;
     if (typeof body?.token !== "string" || !body.token) return refuse("missing");
     const now = Date.now();
     let request: Erasure;

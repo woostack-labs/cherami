@@ -7,7 +7,7 @@ When someone deletes their account in your app, or asks you to delete their data
 
 ## Before you start
 
-- [Apply](/docs/guides/upgrade/) the `0009_erase_person.sql` migration, with the board and your app on the same Cher Ami version.
+- This comes with the next release of Cher Ami. [Upgrade](/docs/guides/upgrade/) both the board and your app's `cherami/host` to it, and apply its migration, `0009_erase_person.sql`, before you deploy the board.
 - The board needs [signed handoffs](/docs/guides/sign-in/#legacy-app-signed-handoffs). An OpenID Connect board has no signing key of your app's to check the call with, so it can't erase anyone.
 - D1, libSQL and Postgres support it, with every file storage. Your own database adapter needs the [optional capability](/docs/reference/adapters/#erasurerecords), and your own auth adapter needs `verifyErase`.
 
