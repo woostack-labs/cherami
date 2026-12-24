@@ -4,6 +4,8 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 import { cheramiConfig } from "./build/cherami-config.ts";
+import { COMPATIBILITY_DATE } from "./src/cli/init.ts";
+import { oidcOutbound } from "./test/fixtures/oidc-outbound.ts";
 
 const exampleConfig = "../../examples/demo-host/cherami.config.ts";
 // The Worker tests' board signs in with a key pair, as a v0.3.0 board does; the secret has its own tests.
@@ -19,7 +21,10 @@ export default defineConfig({
           cloudflareTest(async () => ({
             main: "./src/worker/index.ts",
             miniflare: {
-              compatibilityDate: "2026-12-01",
+              // Not a newer one: the tests must fail on what a board made by `cherami init` can't do.
+              compatibilityDate: COMPATIBILITY_DATE,
+              // The Worker's real fetch reaches only the stand-in OpenID provider.
+              outboundService: await oidcOutbound(),
               d1Databases: ["DB"],
               r2Buckets: ["IMAGES"],
               bindings: { TEST_MIGRATIONS: await readD1Migrations("./src/worker/d1/migrations") },

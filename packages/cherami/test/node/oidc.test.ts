@@ -88,7 +88,7 @@ beforeEach(async () => {
   fetches = [];
   vi.stubGlobal("fetch", async (target: URL, options: RequestInit) => {
     fetches.push(target.origin);
-    if (options.redirect !== "error") throw new Error("OIDC redirect policy must refuse redirects");
+    if (options.redirect !== "manual") throw new Error("OIDC redirect policy must refuse redirects");
     if (target.origin !== issuer) throw new Error("Only the local fixture may receive requests");
     if (redirected && target.pathname === "/.well-known/openid-configuration") {
       return Response.json({
