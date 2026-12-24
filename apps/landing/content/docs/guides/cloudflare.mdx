@@ -1,0 +1,53 @@
+---
+title: Put the board online on Cloudflare
+description: Deploy the quick start's board as its own Worker with a D1 database, on a hostname of your own.
+---
+
+<Layers
+  title="One Worker for the board, separate from your app"
+  rows={[
+    ["feedback.lantern.example"],
+    [
+      ["Worker", "Pages, API, /mcp"],
+      ["Static files", "UI, your theme"],
+    ],
+    [
+      ["D1", "Posts, votes, sessions"],
+      ["R2", "Images, if you turn them on"],
+    ],
+  ]}
+/>
+
+You need the board from the [quick start](/docs/quick-start/), a Cloudflare account with your domain on it, and an OpenID Connect provider that's on the web.
+
+1. Create the database, and put the `database_id` it prints in `wrangler.jsonc`. Keep it for this board only:
+
+   ```sh
+   pnpm exec wrangler d1 create lantern-feedback
+   ```
+
+2. Add the board's hostname to `wrangler.jsonc`, after `d1_databases`. For a path of your site instead, use [these routes](/docs/guides/path/):
+
+   ```jsonc title="wrangler.jsonc"
+   "routes": [{ "pattern": "feedback.lantern.example", "custom_domain": true }],
+   ```
+
+3. In `cherami.config.ts`, set `url` to `https://feedback.lantern.example`, and `oidc` to your real provider, with `environment: "production"`. [Connect your OpenID Connect provider](/docs/guides/openid-connect/) covers it.
+
+4. Give the Worker the client secret:
+
+   ```sh
+   pnpm exec wrangler secret put BOARD_OIDC_CLIENT_SECRET
+   ```
+
+5. Deploy. The script applies the migrations to the real database first. Include `run`, because `pnpm deploy` is another command:
+
+   ```sh
+   pnpm run deploy
+   ```
+
+**Check:** this says `pass` for the address and the database. Then sign in at the board's address and post.
+
+```sh
+pnpm exec cherami check https://feedback.lantern.example
+```

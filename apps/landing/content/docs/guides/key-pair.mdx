@@ -1,0 +1,71 @@
+---
+title: Sign handoffs with a key pair
+description: Keep signing with your app alone, by giving the board a public key instead of a shared secret.
+---
+
+```ts
+const key = { privateKey: JSON.parse(env.FEEDBACK_SIGNING_KEY), kid: "feedback-1", alg: "ES256" };
+
+const feedbackSignIn = signInHandler({
+  boardUrl: "https://feedback.lantern.example",
+  issuer: "https://lantern.example", // the board's host.issuer
+  key, // instead of secret
+  getUser,
+  signIn,
+});
+```
+
+With a [shared secret](/docs/guides/signed-handoffs/), the board can make tokens too. With a key pair it only holds the public key, so a leak from the board can't sign anyone in. You make a key, publish its public half and set one more address.
+
+You need a working sign-in route from [Connect an existing app](/docs/guides/signed-handoffs/).
+
+## 1. Make the key
+
+```sh
+node --input-type=module -e '
+const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", privateKey)));
+'
+```
+
+Store the output as a secret in your app, such as `FEEDBACK_SIGNING_KEY`, and never in git. RSA works too, with `alg: "RS256"`. A private JWK, a Web Crypto `CryptoKey` or a Node `KeyObject` all work as the key.
+
+## 2. Publish the public half
+
+```ts
+import { jwksResponse, publicJwks } from "cherami/host";
+
+// GET /.well-known/jwks.json
+return jwksResponse(await publicJwks([{ key: key.privateKey, kid: key.kid, alg: key.alg }]));
+```
+
+`publicJwks` copies only the public parts, and refuses shared secrets, so neither can be published by mistake. The board may cache the answer for 10 minutes; `jwksResponse(jwks, { maxAge })` changes that.
+
+## 3. Point the board at it
+
+```ts title="cherami.config.ts"
+host: {
+  jwksUrl: "https://lantern.example/.well-known/jwks.json",
+  issuer: "https://lantern.example",
+  signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
+},
+```
+
+Set `issuer` on both sides, so the board refuses tokens from anyone else. The key's algorithm must be in `host.algorithms`, which is `RS256` and `ES256` unless you change it.
+
+**Check:** deploy both, run `pnpm exec cherami check https://feedback.lantern.example` in the board's folder, and see `pass` beside "The key set at host.jwksUrl has a usable key". Then sign in.
+
+## Change the key
+
+1. Make a key with a new `kid`, such as `feedback-2`.
+2. Publish both: pass both to `publicJwks`.
+3. Sign with the new one. The board fetches your keys again when it meets a `kid` it doesn't know.
+4. After a few minutes, stop publishing the old one.
+
+## Move back to a shared secret
+
+The board can accept both for a while, so there's no gap:
+
+1. Set `CHERAMI_SECRET` on the board and deploy. If you pass your own `jwtAuth`, add `secret: env.CHERAMI_SECRET` to it.
+2. Switch your app from `key` to `secret`, and deploy.
+3. Remove `host.jwksUrl` and the route that publishes the keys.

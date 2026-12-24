@@ -1,34 +1,24 @@
 ---
 title: Open a feedback draft with app details
-description: Let someone open a signed-in draft from your app and choose whether to share a few details privately with board admins.
+description: Open New post from your app with a few details, such as its version, that the person can send privately to admins.
 ---
-
-Open a draft from Help, an error screen, or another feedback entry. People can inspect and remove details. The checkbox starts unchecked. Only **Post** publishes.
-
-## Turn it on
-
-Use Cher Ami v0.9.0 or later, the same version for the board and `cherami/host`, with [sign-in connected](/docs/guides/sign-in/). [Apply](/docs/guides/upgrade/) `0007_private_app_details.sql`, then set `appDetails: true` in `cherami.config.ts`. D1, libSQL and Postgres support it; custom adapters need the [optional capability](/docs/reference/adapters/#private-app-details). Exclude request and response bodies and database parameters from logs, error reports, analytics and caches (including proxies and service workers).
-
-## Open the draft
-
-Use one authenticated POST handler. Choose the HTTPS board address (with its base path) and the fields on the server. These are synthetic examples:
 
 ```ts
 import { createFeedbackDraftLaunch } from "cherami/host";
 
+// Your server chooses the fields. The app only says where it was opened from.
 const details = new Map([
   ["help", [{ label: "App build", value: "demo-42" }]],
   ["error", [{ label: "Error code", value: "DEMO-E17" }]],
-  ["plain", []],
 ]);
 const headers = { "cache-control": "private, no-store" };
 
-// POST /api/feedback-draft, after your app checks the request's origin or CSRF token.
+// POST /api/feedback-draft, after your app checks the request's origin or CSRF token
 export async function feedbackDraft(request: Request, env: Env) {
   const user = await currentUser(request);
   if (!user) return new Response("Sign in first", { status: 401, headers });
-  const input = await request.json().catch(() => null);
-  const fields = details.get(input?.entry);
+  const input = (await request.json().catch(() => null)) as { entry?: string } | null;
+  const fields = details.get(input?.entry ?? "");
   if (!fields) return new Response("Unknown feedback entry", { status: 400, headers });
   try {
     const url = await createFeedbackDraftLaunch({
@@ -44,18 +34,41 @@ export async function feedbackDraft(request: Request, env: Env) {
 }
 ```
 
-Send `entry: "help"`, `"error"` or `"plain"`. [Open the URL immediately](/docs/guides/native-app/#2-open-it-in-the-app); don't log, share or save it. It signs in whoever opens it first. In a shared Worker, pass the board handler as `register`. For key-pair sign-in, use `key` and the configured `issuer` instead of `secret`.
+The person sees each detail and can remove any. Nothing is sent unless they tick a box, which starts empty, and select **Post**.
 
-Choose at most six unique, short labels (up to 32 simple characters), with one line of literal text per value (up to 120 characters, 2 KiB total for the fields). Don't send secrets, personal identifiers, raw errors, logs or screenshots. People can still add their own images if your board offers uploads; those are ordinary post images, separate from the private choice.
+You need [signed handoffs](/docs/guides/signed-handoffs/), an `https` board, and v0.9.0 or later on both the board and your server.
 
-## Where details go
+## 1. Turn it on
 
-The handoff expires within 60 seconds and clears its fields on pickup. Reloading or changing sessions discards the draft. Reopen it from the app.
+1. [Apply the migrations](/docs/guides/upgrade/), which include `0007_private_app_details.sql`.
+2. Set `appDetails: true` in `cherami.config.ts`, and deploy.
+3. Keep request and response bodies and database parameters out of logs, error reports, analytics and caches, including proxies and service workers.
 
-- `cherami/host: invalid app details`: check the field limits.
-- `cherami/host: feedback draft launch needs HTTPS`: check the board address.
-- `cherami/host: feedback draft could not be opened; check the board setup or try again`: check sign-in, the setting and migration.
+With your own adapters, see [Private app details](/docs/reference/adapters/#private-app-details).
 
-Current board admins can open **More → View private app details** on a post for 90 days from posting, or until the post is deleted, whichever comes first. Hiding or closing a post doesn't delete it. Details aren't shown in ordinary post responses or sent with post notifications.
+## 2. Add the route
 
-Expired details aren't readable through the board. Writes clean up expired rows in small batches, so quiet or disabled boards may keep them in storage longer. If you manage the database, periodically delete rows with `expires_at` at or before the current Unix time in milliseconds from `feedback_draft_stage` and `post_app_details`. Apply the same cleanup after restoring a backup. Earlier copies can persist under your normal backup policies; the access cutoff isn't a promise of timed erasure.
+Add the route above to your server. The board's address must be `https`, with its path if it has one.
+
+- Send up to six fields. Each has a unique, simple label of up to 32 characters and one line of up to 120 characters, 2 KiB in all. An empty list opens a plain draft.
+- Never send secrets, personal identifiers, raw errors, logs or screenshots.
+- With a [key pair](/docs/guides/key-pair/), pass `key` and `issuer` instead of `secret`.
+- If the board runs [in the same Worker](/docs/guides/own-worker/), pass its handler as `register`.
+
+## 3. Open the link
+
+[Open it straight away](/docs/guides/native-app/#2-open-it-in-the-app). It signs in whoever opens it first, so don't log, share or save it. It expires within 60 seconds, and reloading the page or changing accounts drops the draft.
+
+**Check:** the board opens **New post** with your fields listed and the box empty. Tick it and post. As an admin, open the post's **More** (⋯) menu and select **View private app details**.
+
+| `createFeedbackDraftLaunch` throws                                                     | Check                                    |
+| -------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `cherami/host: invalid app details`                                                    | The limits above.                        |
+| `cherami/host: feedback draft launch needs HTTPS`                                      | The board's address.                     |
+| `cherami/host: feedback draft could not be opened; check the board setup or try again` | Sign-in, `appDetails` and the migration. |
+
+## Who can read the details, and for how long
+
+Only current admins can, for 90 days from posting or until the post is deleted. Hiding or closing the post doesn't delete them. They're never in the post itself, in webhooks or in the MCP server. Images someone adds are ordinary post images, not private.
+
+After 90 days the board won't show them, but the rows can stay until a later write clears them. On a quiet board, or after you restore a backup, delete them yourself: rows in `feedback_draft_stage` and `post_app_details` whose `expires_at` is at or before the current Unix time in milliseconds. Copies can also remain in your backups, so don't promise people that details are erased on a certain day.

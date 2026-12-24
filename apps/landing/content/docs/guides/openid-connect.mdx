@@ -1,0 +1,101 @@
+---
+title: Connect your OpenID Connect provider
+description: Register the board with your own provider, decide who has access, and check it.
+---
+
+```ts title="cherami.config.ts"
+oidc: {
+  freshBoard: true,
+  environment: "production",
+  mode: "standalone",
+  issuer: "https://login.reading-room.example",
+  clientId: "reading-room-feedback-web",
+  clientSecretEnv: "BOARD_OIDC_CLIENT_SECRET",
+  approvedSubjects: ["reader-001", "reader-002"],
+  adminSubjects: ["reader-002"],
+},
+```
+
+That's the whole board side, for a made-up Reading Room. [Walk through the decisions](/sign-in-setup/) first if you'd rather click than read. To try sign-in with no provider of your own, use the [quick start](/docs/quick-start/).
+
+You need:
+
+- Cher Ami v0.9.0 or later, and an `https` address for the board.
+- A **new, empty database for each board and environment**. Never one an existing board uses.
+- A provider that supports OpenID Connect discovery, the authorization code flow with S256 PKCE, and confidential clients that sign in with `client_secret_basic` or `client_secret_post`. OAuth-only providers and public clients don't work.
+
+Cher Ami is tested with a stand-in provider and, in the quick start, with Keycloak. Try yours before you invite people.
+
+## 1. Decide who has access
+
+An account at the provider is never enough on its own. Pick one:
+
+| `mode`         | Who has access                                       | Use it when                               |
+| -------------- | ---------------------------------------------------- | ----------------------------------------- |
+| `"standalone"` | The people you list                                  | The board stands alone, or is for a team  |
+| `"app-linked"` | Whoever the provider says may use the app, each time | Everyone who may use an app should get in |
+
+**Standalone.** List each person's `sub`, the provider's own ID for them, in `approvedSubjects`. You need at least one before the board starts.
+
+- Get the exact values from the provider's admin tools. Use the ones issued **to this client**: some providers give each client a different ID for the same person.
+- Never use an email address or a name instead, and don't ask people to send you tokens. If the provider can't give you the IDs before you start, choose one that can.
+
+**App-linked.** Ask the app's owner to approve the board's own client, and to confirm that the provider can apply the app's rules to it: membership, device and account rules, and how recently someone must have signed in. They must also accept that the board keeps its own session. If they can't confirm all of that, stop here.
+
+Then have the provider add a true-or-false claim for this client to the signed ID token, and name it in the config. Missing or false means no access. A valid ID token without it proves nothing:
+
+```ts title="cherami.config.ts"
+oidc: {
+  freshBoard: true,
+  environment: "production",
+  mode: "app-linked",
+  appName: "Mossbell",
+  issuer: "https://id.mossbell.example",
+  clientId: "mossbell-feedback-web",
+  clientSecretEnv: "BOARD_OIDC_CLIENT_SECRET",
+  eligibilityClaim: "mossbell_feedback_eligible",
+},
+```
+
+**Admins** are separate in both modes. Access to the board never makes someone an admin: list admins in `adminSubjects`. In standalone mode they must be in `approvedSubjects` too.
+
+## 2. Register the board
+
+Register a **confidential web client** at the provider for this board and environment only. Its redirect URL is the board's `url` plus `/api/auth/callback`, exactly:
+
+| Board `url`                          | Redirect URL                                           |
+| ------------------------------------ | ------------------------------------------------------ |
+| `https://feedback.lantern.example`   | `https://feedback.lantern.example/api/auth/callback`   |
+| `https://reading-room.example/ideas` | `https://reading-room.example/ideas/api/auth/callback` |
+
+## 3. Configure the board
+
+1. Set `oidc` in `cherami.config.ts`, as above, and remove `host` and `appDetails` if they're there. The [configuration reference](/docs/reference/configuration/#openid-connect) has every field.
+2. Put the client secret in the board server's protected settings, under the name in `clientSecretEnv`: `pnpm exec wrangler secret put BOARD_OIDC_CLIENT_SECRET` on Cloudflare, or a secret environment variable elsewhere. Keep it out of the config, the browser, your app, git and logs.
+3. On Cloudflare, add `"compatibility_flags": ["fetch_redirect_error"]` to `wrangler.jsonc`. Without it, v0.9.0 can't reach any provider from a Worker made by `cherami init`.
+4. If the provider's documentation puts its authorization, token or key endpoints on another origin than its issuer, list exactly those `https` origins in `endpointOrigins`. The board refuses any other.
+5. Apply the migrations and deploy, on [Cloudflare](/docs/guides/cloudflare/), [Node](/docs/guides/node/) or [Vercel](/docs/guides/vercel/).
+
+The first request binds the database to this `url`, environment, issuer and client. After that you can't change any of them on the same database, and the board refuses a database that already has people or posts.
+
+If other software handles the board's traffic:
+
+- Don't log the query of `/api/auth/callback`, or the token exchange, in your proxy or platform.
+- Only share the board's origin with apps you trust as much as the board.
+
+## 4. Check it
+
+`cherami check` tests the address and database, but not the provider. Use a browser:
+
+1. Open the board, select **Sign in** and sign in at the provider.
+2. Back on the board, reload. **Check:** the board's title and your name are the ones you expect.
+3. Sign in with an account that shouldn't have access. **Check:** the board stays closed.
+
+If it says sign-in isn't available, see [Sign-in problems](/docs/reference/sign-in-errors/#openid-connect).
+
+## What to expect afterwards
+
+- **Sign out** ends the board's session only, not the provider's.
+- The board drops the provider's tokens after sign-in, and doesn't ask the provider again during a session, which lasts 30 days and renews while it's used. Someone who loses the app-linked claim stays signed in while that session lasts. To cut them off sooner, delete their rows from the database's `sessions` table.
+- Removing someone from `approvedSubjects` or `adminSubjects` takes effect on their next request after you deploy.
+- Keep the board on v0.9.0 or later. Older versions ignore `oidc`: nobody could sign in, and anyone could read the posts.

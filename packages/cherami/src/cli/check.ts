@@ -5,8 +5,8 @@
 // its public health route and the host app's sign-in route, asked as someone signed out. With the
 // shared secret it also signs a throwaway test user in and out, with a sign-in token and a launch
 // token. That user never posts, votes or moderates, and the check writes only what any sign-in
-// writes. On OIDC boards it checks only the board and database. Each problem's wording is a row
-// in the sign-in guide's troubleshooting table.
+// writes. On OIDC boards it checks only the board and database. The docs' sign-in problems page
+// lists each problem from here.
 import { parseLocation, type BoardLocation } from "../config/location.ts";
 import type { PublicConfig } from "../config/types.ts";
 import {
@@ -38,7 +38,7 @@ export const TEST_USER = { id: "cherami-check", name: "cherami check" } as const
 const CLOCK_SKEW = 30;
 const TIMEOUT = 10_000;
 
-/** Each failure the check reports. `problem` is quoted in the sign-in guide's troubleshooting. */
+/** Each failure the check reports. The docs' sign-in problems page is built from this. */
 export const PROBLEMS = {
   unreachable: {
     problem: "The board isn't reachable",

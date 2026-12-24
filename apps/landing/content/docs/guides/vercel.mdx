@@ -1,21 +1,26 @@
 ---
-title: Deploy on Vercel
-description: Run the board as a Vercel Function with its files on Vercel's CDN and its data in Turso or Postgres (Neon or Supabase), at feedback.<your domain>.
+title: Run the board on Vercel
+description: Run the board as a Vercel Function, with its files on the CDN and its data in Turso or Postgres.
 ---
 
-The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project lives on Vercel, the board can live there too: a Vercel Function answers its pages, API and `/mcp`, Vercel's CDN serves its UI and brand files, and its data is in a [Turso](https://turso.tech) or Postgres database, such as Neon or Supabase. The board looks and works the same on both. For [image uploads](/docs/guides/images/), give it a private Vercel Blob store or an S3-compatible bucket.
+<Layers
+  title="The board as its own Vercel project"
+  rows={[
+    ["feedback.lantern.example"],
+    [
+      ["Function", "Pages, API, /mcp"],
+      ["CDN", "UI, your theme"],
+    ],
+    [
+      ["Database", "Turso or Postgres"],
+      ["Blob or S3", "Images, if you turn them on"],
+    ],
+  ]}
+/>
 
-This guide sets up a board for Lantern in `apps/feedback`, deploys it as its own Vercel project, and puts it on `feedback.lantern.example`. Use your own names wherever you see Lantern. The repository's [`examples/vercel-host`](https://github.com/woostack-labs/cherami/tree/main/examples/vercel-host) is the same project, built with `vercel build` on every change.
+You need Node 22.18 or later, pnpm 10, the Vercel CLI, an [OpenID Connect provider](/docs/guides/openid-connect/), and a new, empty Turso or Postgres database. [`examples/vercel-host`](https://github.com/woostack-labs/cherami/tree/main/examples/vercel-host) is a working project.
 
-## Before you begin
-
-You need:
-
-- Node 22.18 or later, and pnpm 10.
-- A Vercel account, and the Vercel CLI (`pnpm add -g vercel`) or a Git repository connected to Vercel.
-- A database: Turso, or Postgres through Neon or Supabase. See [Choose the database](#5-choose-the-database).
-
-## 1. Install Cher Ami
+## 1. Install
 
 ```sh
 mkdir -p apps/feedback && cd apps/feedback
@@ -24,11 +29,9 @@ pnpm pkg set type=module
 pnpm add github:woostack-labs/cherami#v0.9.0 @vercel/functions @libsql/client
 ```
 
-`@vercel/functions` gives the board Vercel's `waitUntil` and the client's address, and `@libsql/client` is Turso's driver. For Postgres, add `pg` instead of `@libsql/client`. A Worker needs none of them, so the package leaves them to you.
+For Postgres, install `pg` instead of `@libsql/client`. Put `public` and `.vercel` in `.gitignore`.
 
-## 2. Write the config
-
-`cherami init` writes a Worker's files, so write `cherami.config.ts` yourself. It's the same config a Worker uses; every field is in the [configuration reference](/docs/reference/configuration/):
+## 2. Write the board
 
 ```ts title="apps/feedback/cherami.config.ts"
 import { defineConfig } from "cherami/config";
@@ -37,18 +40,18 @@ export default defineConfig({
   url: "https://feedback.lantern.example",
   name: "Lantern",
   label: "Feedback",
-  logo: { src: "./logo.svg", alt: "" },
   backLink: { label: "Back to Lantern", href: "https://lantern.example" },
-  theme: "./theme.css",
-  host: {
-    signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
+  oidc: {
+    freshBoard: true,
+    environment: "production",
+    mode: "standalone",
+    issuer: "https://id.lantern.example",
+    clientId: "lantern-feedback-web",
+    clientSecretEnv: "BOARD_OIDC_CLIENT_SECRET",
+    approvedSubjects: ["reader-001"],
   },
 });
 ```
-
-`url` is the board's public address, the custom domain you give it in step 7. Add `logo.svg` and `theme.css` beside it, or remove those lines. [Connect sign-in](/docs/guides/sign-in/) explains `host`; leave it out for a read-only board. With `host`, the function checks sign-in with the secret it shares with your app, the `CHERAMI_SECRET` environment variable you add in step 6.
-
-## 3. Write the function
 
 ```ts title="apps/feedback/api/board.ts"
 import { createClient } from "@libsql/client/web";
@@ -66,22 +69,16 @@ export default createFunction({
 });
 ```
 
-`createFunction` returns the board as a Vercel Function on the Node.js runtime. It answers every request at the config's `url`'s origin, takes the client's address from Vercel's forwarded header for the per-address rate limits, and hands the clean-up after each write to Vercel's `waitUntil`; a failed clean-up is logged as `cherami: pruning expired rows failed` and never fails a request. Its options are in the [adapter reference](/docs/reference/adapters/#createfunction-options).
+For Postgres:
 
-To let people attach images to their posts, also pass `storage`: a private Vercel Blob store through `vercelBlobStorage` from `cherami/vercel-blob`, or an S3-compatible bucket through `s3Storage` from `cherami/s3`, then set `images: true` in the config. [Turn on image uploads](/docs/guides/images/#on-vercel-a-private-vercel-blob-store) shows the setup. A function takes requests of at most 4.5 MB, so an image file over that is refused; the board's page shrinks photos well below it before it uploads them.
-
-`@libsql/client/web` reaches Turso over HTTP and has no native module, which a function can't always load. It doesn't open local files: a function's disk doesn't last, so the board's data always lives in the database.
-
-With Postgres, make one small `pg` pool for the function instance, outside the request handler, and pass it to `postgresDatabase`:
-
-```ts title="apps/feedback/api/board.ts"
+```ts title="apps/feedback/api/board.ts (Postgres)"
 import { attachDatabasePool } from "@vercel/functions";
 import { postgresDatabase } from "cherami";
 import { createFunction } from "cherami/vercel";
 import { Pool } from "pg";
 import config from "../cherami.config.ts";
 
-const ca = process.env.DATABASE_CA_CERT;
+const ca = process.env.DATABASE_CA_CERT; // Supabase only
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, ...(ca ? { ssl: { ca } } : {}) });
 pool.on("error", (error) => console.error("cherami: idle Postgres connection failed", error));
 attachDatabasePool(pool);
@@ -89,9 +86,7 @@ attachDatabasePool(pool);
 export default createFunction({ config, database: postgresDatabase(pool) });
 ```
 
-Each instance reuses its pool across the requests it serves. The `error` listener reports an idle connection that dropped, which the pool replaces; without it, Node would exit. `attachDatabasePool` keeps the instance alive until its idle connections have closed, so they don't linger when Vercel suspends it. `DATABASE_CA_CERT` is for Supabase (step 5).
-
-So that Vercel can compile the `.ts` import, add a `tsconfig.json`:
+Two more files let Vercel compile the function and route to it:
 
 ```json title="apps/feedback/tsconfig.json"
 {
@@ -105,8 +100,6 @@ So that Vercel can compile the `.ts` import, add a `tsconfig.json`:
   }
 }
 ```
-
-## 4. Route requests and serve the files
 
 ```json title="apps/feedback/vercel.json"
 {
@@ -161,89 +154,34 @@ So that Vercel can compile the `.ts` import, add a `tsconfig.json`:
 }
 ```
 
-The build command writes the board's files to `public`, which Vercel serves from its CDN, then applies the migrations (step 6). The routes do what a Worker's `wrangler.jsonc` does:
+The build applies the migrations before the new version goes live. The routes send the board's pages to the function and its files to the CDN, with the right content types.
 
-- The board's pages, API and `/mcp` go to the function first, so `/` is always the board's branded page, never the plain `index.html` in `public`.
-- Files under `/assets/` (the prebuilt UI, with hashed names) and `/brand/` (your logo, theme and other brand files) come from the CDN. A path there with no file goes to the function, which answers with the board's page, as a Worker does.
-- The `hit` routes give those files the content types and cache header Workers static assets send: `public, max-age=0, must-revalidate`, so browsers keep a copy and check it with its ETag before each use. Vercel runs the `hit` routes after a function matches too, so they only match paths under `/assets/` and `/brand/`: the board's pages, API and `/mcp` keep their own `no-cache` and `no-store`.
-
-Add the scripts to `package.json`:
-
-```json title="apps/feedback/package.json (scripts)"
-"build": "cherami build --out public",
-"migrate": "cherami migrate"
-```
-
-Add `public` and `.vercel` to `.gitignore`.
-
-## 5. Choose the database
-
-| Database | `DATABASE_URL`                                                                                           | Notes                                                                                                                                                                              |
-| -------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Turso    | `libsql://<database>-<organization>.turso.io`                                                            | Create the database with `turso db create lantern-feedback`, and a token with `turso db tokens create lantern-feedback`. Set the token as `DATABASE_AUTH_TOKEN`.                   |
-| Neon     | `postgresql://<user>:<password>@<endpoint>-pooler.<region>.aws.neon.tech/<database>?sslmode=verify-full` | The pooled URL (its host ends in `-pooler`), from the project's Connect dialog or the Vercel Marketplace integration, with `sslmode=verify-full`.                                  |
-| Supabase | `postgresql://postgres.<project>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres`            | The transaction pooler (port 6543), from the project's Connect dialog. For TLS, set `DATABASE_CA_CERT` to Supabase's CA certificate (below), and add no `ssl` settings to the URL. |
-
-Every function instance opens its own connections, and Vercel runs as many instances as traffic needs, so connect to Postgres through the provider's pooler: Neon's pooled URL or Supabase's transaction pooler. The board never names a prepared statement or keeps session state between transactions, so it works through them, and so does `cherami migrate`. [Postgres connections](/docs/guides/node/#postgres-connections) in the Node guide has more on pools and TLS.
-
-Supabase signs its server certificate with its own CA. Download the certificate from the project's database settings and set the file's contents, the whole PEM text, as the `DATABASE_CA_CERT` environment variable: `vercel env add DATABASE_CA_CERT production < prod-ca-2021.crt`. Don't point the URL's `sslrootcert` at the file. The build's `cherami migrate` would find it in your repository, but the function's bundle only holds the files its code imports, so every request would fail to read it. With `DATABASE_CA_CERT` set, the function's pool and `cherami migrate` both use it as `pg`'s `ssl.ca`, which checks the server's certificate and name, as `sslmode=verify-full` does. Leave `sslmode` and `sslrootcert` out of the URL then: `pg` lets TLS settings in the URL override it. Neon's certificate is from a public CA, so Neon needs only `sslmode=verify-full` in its URL.
-
-Pick the database's region close to the function's, which is `iad1` (Washington, D.C.) unless you change it in the project's settings: every request makes a few database calls.
-
-## 6. Create the project and deploy
-
-From `apps/feedback`, create the Vercel project and add the environment variables:
+## 3. Create the project
 
 ```sh
 vercel link
 vercel env add DATABASE_URL production
 vercel env add DATABASE_AUTH_TOKEN production   # Turso only
 vercel env add DATABASE_CA_CERT production < prod-ca-2021.crt   # Supabase only
-vercel env add CHERAMI_SECRET production   # the secret your app signs sign-ins with
+vercel env add BOARD_OIDC_CLIENT_SECRET production
 ```
 
-`CHERAMI_SECRET` is the secret your app shares with the board, at least 32 random bytes; give your app the same value. With `host` in the config and no secret, or one under 32 bytes, every request fails and the log says why ([troubleshooting](/docs/guides/sign-in/#the-board-doesnt-start)).
+| Database | `DATABASE_URL`                                                            |
+| -------- | ------------------------------------------------------------------------- |
+| Turso    | `libsql://<database>-<organization>.turso.io`, with `DATABASE_AUTH_TOKEN` |
+| Neon     | The pooled URL, ending in `sslmode=verify-full`                           |
+| Supabase | The transaction pooler, port 6543, with `DATABASE_CA_CERT`                |
 
-In a monorepo, set the project's **Root Directory** to `apps/feedback` in its settings. `vercel.json` sets the framework to none and the build and output settings, so leave those as they are. The Node.js version can be 22.x or later.
+- **Supabase:** `DATABASE_CA_CERT` is the whole text of the CA certificate from the database settings. With it, leave `sslmode` and `sslrootcert` out of the URL, because they override it.
+- **Preview deployments** also migrate the database they're given. Give Preview its own database, or no `DATABASE_URL`, so a branch never migrates your production board.
+- In a monorepo, set the project's **Root Directory** to `apps/feedback`.
+- Pick a database region near the function's.
 
-Then deploy:
+## 4. Deploy
 
-```sh
-vercel deploy --prod
-```
+1. In **Settings → Domains**, add `feedback.lantern.example`, and the DNS record Vercel shows.
+2. Run `vercel deploy --prod`.
 
-or push to the branch Vercel deploys from. The build runs `cherami build`, then [`cherami migrate`](/docs/reference/cli/#cherami-migrate), which applies any new migrations to `DATABASE_URL`, and only then is the deployment published. The function never applies migrations itself, not even on its first request. A migration that's already applied is skipped, so every build can run it.
+**Check:** the build log lists `cherami: applied 0001_initial.sql` and the rest. Sign in at `https://feedback.lantern.example` and post, then run `pnpm exec cherami check https://feedback.lantern.example`.
 
-Preview deployments build with the Preview environment's variables, and their build migrates that database too. Give Preview its own database (another Turso database, or a Neon branch), or don't give it a `DATABASE_URL`, which fails preview builds rather than migrating your production board's database from a branch.
-
-**Check:** the build log lists `cherami: applied 0001_initial.sql` to `0008_oidc.sql` on the first deploy, and `cherami: no migrations to apply` after that.
-
-## 7. Serve it on your domain
-
-1. In the project's **Settings → Domains**, add `feedback.lantern.example`. At your DNS provider, add the record Vercel shows, usually a `CNAME` to `cname.vercel-dns.com`. Vercel issues its certificate.
-2. Keep `url` in `cherami.config.ts` as `https://feedback.lantern.example`, and redeploy if you changed it. The board answers every request at that address: its links, its `/mcp` URLs and the sign-in return address all use it.
-3. Point `host` and `backLink` at Lantern's real URLs, and move sign-in into Lantern's server as [Connect sign-in](/docs/guides/sign-in/) shows. The token your app mints must name the board's address, `https://feedback.lantern.example`, as its audience.
-
-Use the board at its origin. On a deployment URL such as `lantern-feedback-abc123.vercel.app` the pages load, but signing in and posting are refused, because the browser sends that address and the board only accepts requests from its own origin. To try a preview with sign-in, give the Preview environment its own `url`, for example by reading it from an environment variable in `cherami.config.ts`.
-
-To serve the board on a path of Lantern's site instead, see [Serve the board on a path](/docs/guides/path/#on-vercel): the build writes the files under the path and `vercel.json` routes the path to the function.
-
-**Check:** `https://feedback.lantern.example` shows the board, signing in from it returns you signed in, and `curl -I https://feedback.lantern.example/brand/theme.css` shows `content-type: text/css; charset=utf-8` and `cache-control: public, max-age=0, must-revalidate`.
-
-Then check the live board and Lantern's sign-in route end to end, with the secret in the environment:
-
-```sh
-CHERAMI_SECRET=… pnpm exec cherami check https://feedback.lantern.example
-```
-
-Run it after every deploy: it exits with 1 and names the problem when something's wrong. See [`cherami check`](/docs/reference/cli/#cherami-check).
-
-## Upgrade
-
-`cherami upgrade` works the same as on a Worker:
-
-```sh
-pnpm exec cherami upgrade
-```
-
-Commit the change and deploy. The build rebuilds the board's files and applies any new migrations before the new version goes live. See [Install and upgrade](/docs/guides/upgrade/).
+Use only the board's own address. On a `vercel.app` deployment address, an OpenID Connect board can't sign anyone in, because sign-in returns to its `url`.

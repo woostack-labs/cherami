@@ -1,39 +1,7 @@
 ---
 title: Write an auth adapter
-description: Sign people in to the board through a different identity provider by implementing the AuthAdapter interface and passing it to createWorker.
+description: Let the board accept a credential your app already issues, instead of the token cherami/host makes.
 ---
-
-The board turns a sign-in into a session through one interface, `AuthAdapter`. The built-in adapter, `jwtAuth`, checks a short-lived JWT that your app signs, and it's the default whenever the config has `host`. Most projects should use it with the [`cherami/host` helpers](/docs/guides/sign-in/). Write your own adapter when your app already issues a different credential the board can check.
-
-Before you start, read the [`AuthAdapter` interface](/docs/reference/adapters/#authadapter).
-
-## What stays the same
-
-Your adapter replaces only the check of the credential and the admin question. The browser side stays as it is:
-
-1. The board opens `host.signInUrl` with `{returnTo}` set to a board page carrying `cherami_state`.
-2. Your app's server sends the person back to `<returnTo>#token=<credential>`.
-3. The board passes the credential to your adapter's `verifyHandoff`, and checks that the state it returns matches the tab that started the sign-in.
-4. The board records the credential's ID so it works once, stores the user and starts the session.
-
-So your credential must carry what the built-in adapter checks in its JWT, and `verifyHandoff` must check each one:
-
-| The credential must carry            | In the built-in JWT | If you leave it out                                                             |
-| ------------------------------------ | ------------------- | ------------------------------------------------------------------------------- |
-| This board's address as its audience | `aud`               | A credential minted for another board signs the same person in here. See below. |
-| A signature your adapter can check   | the JWT signature   | Anyone can forge a credential for any user.                                     |
-| Who the person is                    | `sub` and `name`    | The board has no user to sign in.                                               |
-| An expiry, a few minutes at most     | `exp` and `iat`     | A leaked credential works for as long as it says.                               |
-| A unique ID                          | `jti`               | The board can't make the credential work only once.                             |
-| The sign-in state from `returnTo`    | `nonce`             | Someone can sign a person in as somebody else with a link (login CSRF).         |
-
-**Bind every credential to this board's address.** Put the board's `url` in the credential as its audience when your app mints it, and in `verifyHandoff`, throw `InvalidHandoff` unless the audience is exactly this board's address, its `url`. For a board on a path, that includes the path, so a board at `/feedback` refuses a credential for `/other` on the same site. A signature alone isn't enough when one identity provider serves several boards, or your app's other services. Without the audience check, a credential minted for a different board, which that board's operator can see, signs the same person in on yours as that person, including as an admin. The built-in adapter refuses such a token with `unexpected "aud" claim value`.
-
-Your app must also still check that `returnTo` is on the board's address. `checkReturnTo` from `cherami/host` does that check for any credential.
-
-**Launch links are optional.** To let a native app open the board signed in ([Open the board from a native app](/docs/guides/native-app/)), also implement `verifyLaunch(credential, now)`, which returns `{ user, tokenId, expiresAt }` and throws like `verifyHandoff`. The board calls it for `#launch=` credentials, with no state to compare, so a launch credential must be a kind of its own that `verifyHandoff` refuses, and `verifyLaunch` must refuse every other kind, check the same audience and signature, and allow a minute at most. Without `verifyLaunch`, the board refuses launch links with "Please sign in again".
-
-## 1. Implement verifyHandoff and isAdmin
 
 ```ts title="src/my-auth.ts"
 import { InvalidHandoff, SignInUnavailable, type AuthAdapter } from "cherami";
@@ -43,7 +11,7 @@ export function myAuth(options: { url: string; admins: string[] }): AuthAdapter 
     async verifyHandoff(credential, now) {
       let claims;
       try {
-        // Checks the signature, the expiry and that the audience is exactly this board's url.
+        // Checks the signature, the expiry, and that the audience is exactly this board's url.
         claims = await checkWithMyProvider(credential, { audience: options.url, now });
       } catch (error) {
         if (isNetworkError(error)) throw new SignInUnavailable("provider unreachable", { cause: error });
@@ -56,25 +24,47 @@ export function myAuth(options: { url: string; admins: string[] }): AuthAdapter 
         state: claims.state, // the cherami_state your app signed in
       };
     },
-    isAdmin(user) {
-      return options.admins.includes(user.hostUserId);
-    },
+    isAdmin: (user) => options.admins.includes(user.hostUserId),
   };
 }
 ```
 
-`checkWithMyProvider` and `isNetworkError` stand for your own code.
+Most projects don't need one: [OpenID Connect](/docs/guides/openid-connect/) and [signed handoffs](/docs/guides/signed-handoffs/) cover new boards and existing apps. An adapter can't be combined with `oidc`. In this example, `checkWithMyProvider` and `isNetworkError` are your own code.
 
-- Throw `InvalidHandoff` for a credential that's expired, forged, malformed or minted for another audience. The person sees "Please sign in again".
-- Throw `SignInUnavailable` when you can't check it right now, for example when your provider is down. The person sees "Sign-in isn't available right now", reading keeps working, and **Try again** sends the same credential once more.
-- Keep credentials short-lived. The built-in adapter accepts at most 2 minutes.
-- Return only the user ID and a display name. The board stores nothing else about the person.
+<Layers
+  title="An adapter replaces two checks. The board does the rest."
+  rows={[
+    [["Your app", "Signs people in, issues a credential"]],
+    [["Your adapter", "Is this credential good? Is this person an admin?"]],
+    [["The board", "Matches the tab, allows one use, keeps the session"]],
+  ]}
+/>
 
-## 2. Decide who's an admin
+## 1. Check everything the credential must carry
 
-The board asks `isAdmin` on every request with the signed-in user, and every admin action depends on its answer. It gets only the `VerifiedUser`, the user ID and display name from the session, and it's synchronous, so it answers from what the adapter already holds, such as a list of user IDs. The built-in adapter reads `host.adminUserIds`.
+Your app sends people back to `<returnTo>#token=<credential>`. Your adapter must check each of these, as the built-in one does in its JWT:
 
-## 3. Pass it to createWorker
+| The credential must carry | Built-in claim    | Without it                                                  |
+| ------------------------- | ----------------- | ----------------------------------------------------------- |
+| This board's address      | `aud`             | A credential for another board signs people in here         |
+| A signature               | the JWT signature | Anyone can sign in as anyone                                |
+| Who the person is         | `sub`, `name`     | There's nobody to sign in                                   |
+| A short expiry            | `exp`, `iat`      | A leaked credential keeps working. Allow 2 minutes at most. |
+| A unique ID               | `jti`             | The board can't make it work only once                      |
+| The state from `returnTo` | `nonce`           | A link can sign a person in as somebody else                |
+
+**Tie every credential to this board's address.** In `verifyHandoff`, throw `InvalidHandoff` unless the audience is exactly this board's address, its `url`, including any path. A good signature isn't enough: whoever runs another board that trusts the same provider could use a credential from it to sign in here as that person, even as an admin.
+
+Your app must also check that `returnTo` is on the board before it sends anyone back. Use `checkReturnTo` from `cherami/host`.
+
+When a check fails, throw the right error:
+
+- `InvalidHandoff` for a credential that's expired, forged, malformed or for another audience. The person sees "Please sign in again".
+- `SignInUnavailable` when you can't check right now. Reading keeps working, and **Try again** sends the same credential.
+
+Return only the ID and the name to show. The board asks `isAdmin` on every request, so answer from what the adapter already holds.
+
+## 2. Use it
 
 ```ts title="src/worker.ts"
 import { createWorker } from "cherami";
@@ -86,17 +76,18 @@ export default createWorker(config, {
 });
 ```
 
-The factory gets the Worker's bindings and the resolved config. Return `null` to make the board read-only.
+Keep `url` and `host.signInUrl` in the config: the board still sends people to your app. On Node and Vercel, pass the adapter as `auth`.
 
-Keep `host` in the config: the board reads `host.signInUrl` to send people to your app, and needs `url` for the return address. Your adapter may not need `host.jwksUrl`, so you can leave it out; when it's set, it must be a valid URL.
+**Check:** sign in on the board. Then sign in as an admin, and see the Admin badge in the account menu.
 
-**Check:** run `pnpm exec wrangler dev`, select **Sign in**, and come back signed in. Sign in as an admin and check that the account menu shows an Admin badge beside your name.
+## 3. Test it
 
-## Test it
+Test that `verifyHandoff`:
 
-There's no shared contract suite for auth adapters. Test that your `verifyHandoff`:
+- returns the user, a unique `tokenId`, `expiresAt` in milliseconds and `state` for a good credential;
+- throws `InvalidHandoff` for one that's expired, changed, malformed, or good but for another board;
+- throws `SignInUnavailable` when the provider can't be reached.
 
-- returns the user, a unique `tokenId`, an `expiresAt` in milliseconds and the `state` for a good credential;
-- throws `InvalidHandoff` for an expired, tampered or malformed one;
-- throws `InvalidHandoff` for an otherwise good credential minted for another board's address;
-- throws `SignInUnavailable`, not `InvalidHandoff`, when your provider can't be reached.
+## Accept launch links too
+
+To let [a native app](/docs/guides/native-app/) open the board, add `verifyLaunch(credential, now)`. It returns the same things without `state`. Launch credentials must be a separate kind: `verifyHandoff` refuses them, and `verifyLaunch` refuses everything else, checks the same signature and audience, and allows a minute at most. Without it, the board refuses launch links. The [interface](/docs/reference/adapters/#authadapter) has every method.

@@ -1,244 +1,157 @@
 ---
 title: Quick start
-description: Set up sign-in for a new feedback board, or follow the legacy tutorial for app-signed handoffs.
+description: Go from an empty folder to a feedback board on your computer that you can sign in to and post on.
 ---
 
-## New web boards
+You'll run a board for a made-up app, Lantern, and a sign-in provider for it. The board uses OpenID Connect, the sign-in for new boards. The provider here is [Keycloak](https://www.keycloak.org/) in Docker, so you don't need an account anywhere. You swap it for your own provider when you put the board online.
 
-[Walk through sign-in setup](/sign-in-setup/) to choose an app-linked or standalone board and see what your provider admin needs. Then follow [Connect sign-in](/docs/guides/sign-in/#openid-connect-for-new-web-boards) to configure a dedicated client and database. You can run the same board on [Node](/docs/guides/node/), [Vercel](/docs/guides/vercel/) or a Worker. You don’t need a particular host or sign-in provider.
+<Flow
+  title="What runs on your computer, and what happens when you sign in"
+  parties={["Your browser", "Board :8787", "Keycloak :8443"]}
+  steps={[
+    [0, 1, "Select Sign in"],
+    [1, 0, "Go to Keycloak"],
+    [0, 2, "Enter a name and password"],
+    [2, 0, "Go back with a one-time code"],
+    [0, 1, "Here's the code"],
+    [1, 2, "Swap the code for who this is"],
+    [1, 0, "You're signed in"],
+  ]}
+/>
 
-**Check:** Sign in at your actual board, then reload and confirm that the board title and signed-in account are both what you expected. A passing `cherami check` does not prove provider sign-in.
+You need Node 22.18 or later, pnpm 10, Docker running, `openssl`, and ports 8787 and 8443 free.
 
-## Legacy signed-handoff tutorial
-
-Use the tutorial below for app-signed handoffs. The `cherami init` sign-in flags set up that flow, not OpenID Connect. For app launches from iOS and Android, see [Connect a native app](/docs/guides/native-app/).
-
-In this tutorial you add a board to a project called Lantern. You install Cher Ami, give the board Lantern's name and colours, connect sign-in, and post an idea, all locally. The last step deploys it to Cloudflare. Use your own names wherever you see Lantern.
-
-It takes about 15 minutes. Each step ends with a check, so you know it worked before you go on.
-
-## Before you begin
-
-You need:
-
-- Node 22.18 or later, and pnpm 10.
-- A Cloudflare account, only for the last step.
-
-The board is its own small Worker, in its own folder. This tutorial uses `apps/feedback` in your project. If your project is a pnpm workspace, check that `pnpm-workspace.yaml` includes `apps/*`.
-
-## 1. Install Cher Ami
-
-From your project's root, create the folder and install a release tag and Wrangler:
+## 1. Make the board
 
 ```sh
-mkdir -p apps/feedback && cd apps/feedback
+mkdir feedback && cd feedback
 pnpm init
 pnpm pkg set type=module
 pnpm add github:woostack-labs/cherami#v0.9.0
 pnpm add -D wrangler
+pnpm exec cherami init --name Lantern --url https://localhost:8787 \
+  --app-url https://lantern.example --no-sign-in --yes
 ```
 
-Cher Ami has no npm package: each release is a git tag. `type=module` lets Node load the TypeScript config that `cherami init` writes in step 2.
+`--no-sign-in` is right here: that option is about sign-in through an existing app. You add OpenID Connect in step 3.
 
-pnpm may say it ignored build scripts for `esbuild` and `workerd`. Those are Wrangler's, and this tutorial works without them. Cher Ami itself runs no install scripts.
+**Check:** `cherami init` lists the files it wrote, starting with `src/worker.ts`. Leave its next steps for now, and ignore pnpm's note about build scripts.
 
-**Check:** `pnpm exec cherami help` prints the `cherami init`, `cherami upgrade`, `cherami build`, `cherami theme`, `cherami migrate` and `cherami check` commands.
+## 2. Start the sign-in provider
 
-## 2. Set up the board
-
-`cherami init` writes the board's files. While you work locally, the board runs on `http://localhost:8787` and a stand-in for Lantern's server runs on `http://localhost:8788`:
+The board only trusts a provider over HTTPS, so make a certificate for `localhost`. It works for 30 days, and git ignores its folder:
 
 ```sh
-pnpm exec cherami init --name Lantern --app-url http://localhost:8788 --yes
+mkdir local && echo "local/" >> .gitignore
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=localhost" \
+  -addext "subjectAltName=DNS:localhost" -addext "extendedKeyUsage=serverAuth" \
+  -keyout local/key.pem -out local/cert.pem
 ```
 
-`--yes` takes the defaults for everything you don't pass: the board on `http://localhost:8787`, and people signing in through Lantern. Leave it out and `init` asks for each answer instead. [The cherami command](/docs/reference/cli/#cherami-init) lists every flag.
+Create `local/lantern-realm.json`. It tells Keycloak about the board and one person, Maya:
 
-It writes:
+```json title="local/lantern-realm.json"
+{
+  "realm": "lantern",
+  "enabled": true,
+  "clients": [
+    {
+      "clientId": "feedback-board",
+      "secret": "local-only-secret",
+      "redirectUris": ["https://localhost:8787/api/auth/callback"],
+      "attributes": { "pkce.code.challenge.method": "S256" }
+    }
+  ],
+  "users": [
+    {
+      "id": "9f1c2f4e-6d0b-4c55-9a53-0c6f0a7b1e01",
+      "username": "maya",
+      "firstName": "Maya",
+      "lastName": "R.",
+      "email": "maya@lantern.example",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "maya" }]
+    }
+  ]
+}
+```
 
-- `src/worker.ts`, the whole Worker: `createWorker(config)`.
-- `wrangler.jsonc`, Cloudflare's config for the Worker. It runs `cherami build` before every dev and deploy, and points the D1 database's migrations at `node_modules/cherami/dist/migrations`.
-- `.gitignore`, so build output, local data and `.dev.vars` stay out of git.
-- `.dev.vars`, with a new random `CHERAMI_SECRET`: the secret the board and Lantern share for sign-in. `wrangler dev` reads it. It's never printed, and never goes in a file git keeps.
-- `cherami.config.ts`, `theme.css` and `logo.svg`: the board's settings and brand, next.
-- A `dev` and a `deploy` script in `package.json`, which apply the database migrations before the board runs.
+Start it, reachable only from your computer:
 
-It never replaces a file that's already there: it lists them and stops, unless you add `--force`. [What init writes](/docs/reference/cli/#what-init-writes) shows each file.
+```sh
+docker run -d --name lantern-sign-in --user "$(id -u):0" -p 127.0.0.1:8443:8443 \
+  -v "$PWD/local:/opt/keycloak/data/import:ro" quay.io/keycloak/keycloak:26.4 start-dev --import-realm \
+  --https-certificate-file=/opt/keycloak/data/import/cert.pem \
+  --https-certificate-key-file=/opt/keycloak/data/import/key.pem
+```
 
-**Check:** `init` prints the files it wrote, `cherami: wrote a new CHERAMI_SECRET to .dev.vars`, and the next steps.
+**Check:** this prints a line of JSON that starts with `{"realm":"lantern"`. Keycloak takes a minute or two to start, and until then `curl` fails with a connection or SSL error. If it keeps failing, `docker logs lantern-sign-in` says why.
 
-## 3. Look at the config and theme
+```sh
+curl --cacert local/cert.pem https://localhost:8443/realms/lantern
+```
 
-Open `cherami.config.ts`:
+## 3. Connect the two
 
-```ts title="apps/feedback/cherami.config.ts"
-// SPDX-License-Identifier: MIT
+Replace everything in `cherami.config.ts`. `approvedSubjects` lists who may use the board, by the provider's ID for them. This one is Maya's, from the file above:
+
+```ts title="cherami.config.ts"
 import { defineConfig } from "cherami/config";
 
 export default defineConfig({
-  url: "http://localhost:8787",
+  url: "https://localhost:8787",
   name: "Lantern",
   label: "Feedback",
   logo: { src: "./logo.svg", alt: "" },
-  backLink: { label: "Back to Lantern", href: "http://localhost:8788" },
+  backLink: { label: "Back to Lantern", href: "https://lantern.example" },
   theme: "./theme.css",
-  host: {
-    // Your app signs people in with the secret it shares with the board, CHERAMI_SECRET (in .dev.vars).
-    signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",
-    // People signed in to your app arrive signed in: the board asks signInUrl once per browser session,
-    // marked "don't prompt" (prompt=none), and your route answers without showing its login screen.
-    autoSignIn: true,
+  oidc: {
+    freshBoard: true,
+    environment: "local",
+    mode: "standalone",
+    issuer: "https://localhost:8443/realms/lantern",
+    clientId: "feedback-board",
+    clientSecretEnv: "BOARD_OIDC_CLIENT_SECRET",
+    approvedSubjects: ["9f1c2f4e-6d0b-4c55-9a53-0c6f0a7b1e01"],
   },
 });
 ```
 
-`url` is the board's own address: here, where it runs locally. Once it's online, that's its own hostname, such as `https://feedback.lantern.example`, or a path on Lantern's site, such as `https://lantern.example/feedback` (step 7). `host` tells the board where to send people to sign in, and `autoSignIn` signs in people who are already signed in to Lantern as soon as they open the board. The secret isn't in the config, which git keeps: the board reads it from `.dev.vars` locally, and from a Worker secret once deployed. Every field is in the [configuration reference](/docs/reference/configuration/).
+In `wrangler.jsonc`, add this line under `compatibility_date`. The board refuses redirects when it talks to the provider, and Workers needs the flag for that:
 
-Open `theme.css`. A theme sets any of the board's `--ca-*` variables; this one changes the accent colour, the heading font and the corners:
-
-```css title="apps/feedback/theme.css"
-/* SPDX-License-Identifier: MIT */
-:root {
-  --ca-color-accent: light-dark(#a8660d, #f2c46b);
-  --ca-color-accent-soft: light-dark(#fbefdc, #3a2c14);
-  --ca-font-heading: Georgia, "Times New Roman", serif;
-  --ca-radius-md: 4px;
-}
+```jsonc title="wrangler.jsonc"
+  "compatibility_flags": ["fetch_redirect_error"],
 ```
 
-`logo.svg` is a plain amber circle. Replace it with Lantern's logo whenever you like.
+Give the board its client secret, in a file git ignores, and make `pnpm dev` use the certificate:
 
-**Check:** `pnpm exec cherami build` prints `cherami: board UI and 2 brand file(s) written to dist/client`. If it says a brand file wasn't found, check the paths in the config: they're relative to `cherami.config.ts`.
+```sh
+echo "BOARD_OIDC_CLIENT_SECRET=local-only-secret" > .dev.vars
+pnpm pkg set scripts.dev="wrangler d1 migrations apply DB --local && NODE_EXTRA_CA_CERTS=local/cert.pem wrangler dev --local-protocol https --https-key-path local/key.pem --https-cert-path local/cert.pem"
+```
 
-## 4. Run the board
-
-The board keeps its posts, votes and sessions in Cloudflare D1. The `dev` script applies the migrations that came with the package to a local database, then runs `wrangler dev`, which runs `cherami build` and serves the board:
+## 4. Sign in and post
 
 ```sh
 pnpm dev
 ```
 
-**Check:** Wrangler lists each migration, `0001_initial.sql`, `0002_sign_in.sql`, `0003_moderation.sql`, `0004_trending.sql`, `0005_images.sql`, `0006_comments.sql`, `0007_private_app_details.sql` and `0008_oidc.sql`, with a ✅. Then open [http://localhost:8787](http://localhost:8787). You see Lantern's logo and name in the header, a "Feedback" heading in Georgia, and "No feedback yet". Leave it running.
+Say yes if Wrangler asks to apply the migrations, and wait for `Ready on https://localhost:8787`. Then:
 
-Don't sign in yet: Lantern's side isn't running, so the button leads nowhere.
+1. Open [https://localhost:8787](https://localhost:8787). Your browser warns you about the certificate, because you made it yourself. Continue: here and once more for Keycloak, and only for `localhost`.
+2. Select **Sign in**, and enter `maya` for both the username and the password.
+3. Select **New post**, type "Dark mode for the reading view", and select **Post**.
 
-## 5. Add Lantern's sign-in route
+**Check:** your post is on the board, marked Open, by Maya R., with 1 vote. Reload, and you're still signed in.
 
-People sign in to the board through Lantern. Lantern's server signs a short-lived token for the person with the secret it shares with the board, and sends them back with it. `signInHandler` from `cherami/host` is the whole route.
+If **Sign in** says it isn't available, look at the terminal running `pnpm dev`: [Sign-in problems](/docs/reference/sign-in-errors/#openid-connect) explains the line it logs.
 
-Open a second terminal in `apps/feedback`. Create `dev-host.mjs`, a stand-in for Lantern's server. It treats everyone as signed in as Maya R.:
+When you're done, stop the board with Ctrl+C and Keycloak with `docker rm -f lantern-sign-in`.
 
-```js title="apps/feedback/dev-host.mjs"
-// A stand-in for Lantern's server, to try sign-in locally. Everyone who visits is "Maya R.".
-import { createServer } from "node:http";
-import { signInHandler } from "cherami/host";
+## Next
 
-// host.signInUrl: in a real app, getUser returns whoever is signed in, and signIn sends
-// everyone else through Lantern's sign-in and back to returnHere.
-const feedbackSignIn = signInHandler({
-  boardUrl: "http://localhost:8787",
-  secret: process.env.CHERAMI_SECRET,
-  getUser: () => ({ id: "user_maya", name: "Maya R." }),
-  signIn: () => new Response("Sign in to Lantern first", { status: 401 }),
-});
-
-createServer(async (req, res) => {
-  const url = new URL(req.url, "http://localhost:8788");
-  const response =
-    url.pathname === "/feedback/sign-in"
-      ? await feedbackSignIn(new Request(url))
-      : new Response("Lantern", { status: 404 });
-  res.writeHead(response.status, Object.fromEntries(response.headers));
-  res.end(Buffer.from(await response.arrayBuffer()));
-}).listen(8788, () => console.log("Lantern stand-in on http://localhost:8788"));
-```
-
-Start it with the secret from `.dev.vars`, the same one the board uses:
-
-```sh
-node --env-file=.dev.vars dev-host.mjs
-```
-
-**Check:** it prints `Lantern stand-in on http://localhost:8788`, and [http://localhost:8788/feedback/sign-in](http://localhost:8788/feedback/sign-in) answers "Not a sign-in from the feedback board": it only signs people in for a sign-in the board started.
-
-## 6. Sign in and post
-
-Back on [http://localhost:8787](http://localhost:8787), select **Sign in**. The browser goes to the stand-in and straight back.
-
-**Check:** the header shows Maya R.'s initials and name, and a message says "Signed in as Maya R.".
-
-With `autoSignIn`, you won't need **Sign in** next time. It tries once per browser session, and it didn't sign you in when you first opened the board in step 4, because Lantern's side wasn't running yet. To see it, close every private (incognito) window, then open [http://localhost:8787](http://localhost:8787) in a new private window while the stand-in runs. A new ordinary window shares this session, so it wouldn't try again. **Check:** after one quick redirect, the header shows Maya R. signed in, with no **Sign in**, no login screen and no "Signed in as" message.
-
-Select **New post**, type a title such as "Dark mode for the reading view", and select **Post**.
-
-**Check:** the post appears with Open, Maya R. and 1 vote, and the New post button and the vote box use Lantern's amber accent. That's a themed board with a signed-in user.
-
-If you see "Please sign in again" or "Sign-in isn't available right now" instead, see [troubleshooting](/docs/guides/sign-in/#troubleshooting).
-
-## 7. Deploy
-
-When you're ready to put the board online, give it its address, a real database and Lantern's real sign-in. The board stays in its own Worker either way. Its address is one of:
-
-- **Its own hostname**, such as `https://feedback.lantern.example`.
-- **A path on Lantern's site**, such as `https://lantern.example/feedback`, for a site already on Cloudflare.
-
-1. Create the database, then put the `database_id` Wrangler prints into `wrangler.jsonc`:
-
-   ```sh
-   pnpm exec wrangler d1 create lantern-feedback
-   ```
-
-2. Add the route to `wrangler.jsonc`, after `d1_databases`. On its own hostname, the board runs as a Custom Domain:
-
-   ```jsonc
-   "routes": [{ "pattern": "feedback.lantern.example", "custom_domain": true }],
-   ```
-
-   On a path, it's two zone routes on Lantern's zone, for the path and everything under it ([Serve the board on a path](/docs/guides/path/) explains them):
-
-   ```jsonc
-   "routes": [
-     { "pattern": "lantern.example/feedback", "zone_name": "lantern.example" },
-     { "pattern": "lantern.example/feedback/*", "zone_name": "lantern.example" },
-   ],
-   ```
-
-3. In `cherami.config.ts`, set `url` to the board's address, `https://feedback.lantern.example` or `https://lantern.example/feedback`, and point `host` and `backLink` at Lantern's real URLs.
-4. Give the deployed board the secret. This reads it from `.dev.vars` without showing it:
-
-   ```sh
-   grep '^CHERAMI_SECRET=' .dev.vars | cut -d= -f2- | pnpm exec wrangler secret put CHERAMI_SECRET
-   ```
-
-5. Move the route from `dev-host.mjs` into Lantern's server with `boardUrl` set to the board's address, give Lantern the same `CHERAMI_SECRET` as a secret or environment variable, and use the person who's really signed in. [Connect sign-in](/docs/guides/sign-in/) shows how.
-6. Deploy. The `deploy` script applies the migrations to the real database, then deploys:
-
-   ```sh
-   pnpm run deploy
-   ```
-
-   Use `pnpm run deploy`, not `pnpm deploy`, which is a different pnpm command.
-
-**Check:** the board's address shows the board, and signing in from it returns you signed in. On a path, `https://lantern.example/feedback` redirects to `https://lantern.example/feedback/`, and the rest of Lantern's site is unchanged.
-
-To run the board inside Lantern's own Worker instead of its own, see [Mount the board in your own Worker](/docs/guides/sign-in/#mount-the-board-in-your-own-worker).
-
-## 8. Check the board
-
-In the board's folder, check the live board and Lantern's sign-in route end to end, with the board's address:
-
-```sh
-pnpm exec cherami check https://feedback.lantern.example
-```
-
-It reads the secret from `.dev.vars`, never prints it, and signs a test user, `cherami-check`, in and out. That user never posts or votes. Run it after every deploy, for example at the end of your deploy script: it exits with 1 if anything fails.
-
-**Check:** every line says `pass` or `skip`, and the last line says `0 failed`. A `FAIL` line names the problem and the fix; [What cherami check reports](/docs/guides/sign-in/#what-cherami-check-reports) has every one.
-
-## Next steps
-
-- [Write a theme](/docs/guides/theme/) that matches your design system.
-- [Moderate the board](/docs/guides/moderation/): name admins, set statuses and hide posts.
-- [Connect an agent](/docs/guides/mcp/) so Claude, Codex or another MCP client can read the board.
-- [Install and upgrade](/docs/guides/upgrade/) when a new version comes out.
-- [Deploy on a Node server](/docs/guides/node/) or [on Vercel](/docs/guides/vercel/) if your project doesn't run on Cloudflare.
+- [Put it online on Cloudflare](/docs/guides/cloudflare/), [a Node server](/docs/guides/node/) or [Vercel](/docs/guides/vercel/).
+- [Connect your own provider](/docs/guides/openid-connect/).
+- [Make it look like your app](/docs/guides/theme/).
+- Already have an app that signs people in, or a board from before v0.9.0? [Choose how people sign in](/docs/guides/sign-in/).

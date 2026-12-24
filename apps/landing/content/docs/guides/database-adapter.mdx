@@ -1,15 +1,7 @@
 ---
 title: Write a database adapter
-description: Store a board somewhere other than D1, libSQL or Postgres by implementing the Database interface, testing it with the shared contract suite and passing it to createWorker or serve.
+description: Keep the board's data somewhere other than D1, SQLite, Turso or Postgres.
 ---
-
-The board stores everything through one interface, `Database`. Three adapters ship: `d1Database` for Cloudflare D1 on a Worker, and `libsqlDatabase` for libSQL (a local SQLite file or Turso) and `postgresDatabase` for Postgres (Neon, Supabase or any Postgres) on a [Node server](/docs/guides/node/). Write your own when your board's data has to live elsewhere.
-
-Before you start, read the [`Database` interface](/docs/reference/adapters/#database). Your adapter has to behave exactly as it describes; the contract suite checks that it does.
-
-## 1. Implement the interface
-
-Export a function that takes what your storage needs and returns a `Database`:
 
 ```ts title="src/my-database.ts"
 import type { Database } from "cherami";
@@ -19,24 +11,24 @@ export function myDatabase(client: MyClient): Database {
     async listPosts(query) {
       // …
     },
-    async getPost(id, viewerId) {
+    async getPost(id, viewerId, options) {
       // …
     },
-    // …every other method of Database
+    // …every other method in the reference
   };
 }
 ```
 
-The rules that are easiest to miss:
+You write the methods in the [`Database` reference](/docs/reference/adapters/#database). A test suite tells you whether they behave as the built-in ones do.
 
-- Hidden posts never appear in `listPosts` or `getPost` unless the admin options ask for them (`hidden` or `moderation`, and `includeHidden`), and `setVote` returns null for them.
-- `moderatePost` changes the post and records who changed what in one transaction, records nothing for a field that didn't change, and keeps the old text nowhere.
-- `useHandoff` returns false for a token ID it has already seen, even under concurrent requests. It's what makes each sign-in token work once.
-- A trending cursor carries the first page's `now`, so every later page counts the same votes. Index votes by post and time so the count stays cheap.
+These are the easiest to get wrong:
 
-## 2. Run the contract suite
+- **Hidden posts** appear only when the admin options ask for them, and `setVote` returns null for them.
+- **`useHandoff` returns true only once** for each token ID, even when two requests arrive together. That's what makes a sign-in token work once.
+- **`moderatePost`** saves the change and its record in one transaction, skips fields that didn't change, and never keeps the old text.
+- **A trending cursor** carries the first page's `now`, so every page counts the same votes.
 
-`cherami/testing` exports `databaseContract`, the same suite the D1, libSQL and Postgres adapters pass. Install Vitest, then call it with a setup function that returns, for each test, your adapter on a fresh, empty database as `db`, and `deletePost`, which deletes a post straight in that database the way your host would. The board never deletes posts; the suite uses it to check that a post's comments go with it:
+## Test it
 
 ```sh
 pnpm add -D vitest
@@ -57,62 +49,33 @@ databaseContract("my database", async () => {
 });
 ```
 
-```sh
-pnpm exec vitest run
-```
+**Check:** `pnpm exec vitest run` passes everything under "database adapter contract: my database".
 
-If your adapter needs Workers bindings, such as a D1 database or Hyperdrive, run the suite inside the Workers runtime with [Cloudflare's Vitest integration](https://developers.cloudflare.com/workers/testing/vitest-integration/), as the D1 adapter's own tests do.
-
-**Check:** every test under "database adapter contract: my database" passes. A failure names the behaviour your adapter gets wrong.
-
-## 3. Pass it to createWorker
-
-Give `createWorker` a factory for your adapter. It's called with the Worker's bindings and the board's config:
+## Use it
 
 ```ts title="src/worker.ts"
 import { createWorker } from "cherami";
 import config from "../cherami.config";
 import { myDatabase } from "./my-database";
 
-export default createWorker(config, {
-  database: (env) => myDatabase(connect(env)),
-});
+export default createWorker(config, { database: (env) => myDatabase(connect(env)) });
 ```
 
-The `env` type declares only `DB` and `ASSETS`, the built-in adapter's bindings, but every binding in your `wrangler.jsonc` is there at run time. Cast `env` to your own type to read them. Once nothing uses D1, you can remove `d1_databases` from `wrangler.jsonc`.
+On Node and Vercel, pass `database: myDatabase(client)` to `serve` or `createFunction`.
 
-**Check:** run `pnpm exec wrangler dev`, sign in, post and vote. The post and the vote are stored in your database.
+**Check:** sign in, post and vote, and find both in your database.
 
-On a Node server, pass your adapter to `serve` from `cherami/node` instead: `serve({ config, database: myDatabase(client) })`. See [Deploy on a Node server](/docs/guides/node/). On Vercel, pass it to `createFunction` from `cherami/vercel` the same way; see [Deploy on Vercel](/docs/guides/vercel/).
+## Add optional features
 
-## Images
+The board refuses to start with a feature its adapter lacks:
 
-`images` on `Database` is optional. Leave it out and your adapter works on every board that leaves [image uploads](/docs/guides/images/) off; a board that turns them on refuses to start with it. To support images, give your adapter an `images` object with the [`ImageRecords`](/docs/reference/adapters/#imagerecords) methods, and:
+| Board setting | Your adapter needs                                            |
+| ------------- | ------------------------------------------------------------- |
+| `oidc`        | [`oidc`](/docs/reference/adapters/#openid-connect)            |
+| `images`      | [`images`](/docs/reference/adapters/#imagerecords)            |
+| `comments`    | [`comments`](/docs/reference/adapters/#commentrecords)        |
+| `appDetails`  | [`appDetails`](/docs/reference/adapters/#private-app-details) |
 
-- Give each post with images an `imageCount` in `listPosts` and `getPost`, and its `images` in `getPost`, leaving out removed images. Leave both fields out for a post without images.
-- Attach a new post's `images` in the same transaction as the post, all or none, and throw `InvalidImages` when one isn't the author's own unattached upload from the last hour, also when it loses a race with a claim for deletion, never another error.
-- Make claiming a file for deletion atomic with attaching and restoring it, so an image is either deleted or kept, never both.
+## Look after its schema
 
-The contract suite runs its image cases only for an adapter with `images`. The image files themselves go to the board's file storage, not the database; see [Write a storage adapter](/docs/guides/storage-adapter/).
-
-## Comments
-
-`comments` on `Database` is optional too. Leave it out and your adapter works on every board that leaves [comments](/docs/guides/comments/) off; a board that turns them on refuses to start with it. To support comments, give your adapter a `comments` object with the [`CommentRecords`](/docs/reference/adapters/#commentrecords) methods, and:
-
-- Give each post with visible comments a `commentCount` in `listPosts` and `getPost`, and `commentsLocked: true` in `getPost` for a post whose comments an admin locked.
-- Apply `commentsLocked` in `moderatePost`, recording `comments_locked` or `comments_unlocked` when it changes.
-- Check that the post is visible and not locked in the same statement or transaction that adds a comment, so a comment never lands on a post that was just locked or hidden.
-- Delete a post's comments with the post.
-- Return a post's recorded changes from `events` with ids that stay the same between calls, whichever kinds are asked for; the board merges them with the comments into the post's timeline.
-
-The contract suite runs its comment cases only for an adapter with `comments`.
-
-## Ship its migrations
-
-Your adapter owns its schema. The board's migrations are for its own adapters only: `node_modules/cherami/dist/migrations` for `d1Database` and `libsqlDatabase`, and `node_modules/cherami/dist/migrations-postgres` for `postgresDatabase`. Each folder has the same numbered migrations, so a schema change reaches every adapter in the same release. For your own adapter:
-
-1. Keep your schema changes as migration files beside your adapter, in the order they apply.
-2. Apply them with your database's own tool before you deploy a board that needs them, the same way the board's own migrations are applied before a deploy.
-3. When you upgrade Cher Ami, check the changelog for changes to the `Database` interface, update your adapter and its migrations to match, and run the contract suite again.
-
-If your adapter is another D1 schema, point `migrations_dir` in `wrangler.jsonc` at your own folder and keep using `wrangler d1 migrations apply`.
+The board's own migrations are only for the built-in adapters. Write yours, and apply them before each deploy that needs them. On every upgrade, read the changelog for changes to `Database`, and run the tests again.

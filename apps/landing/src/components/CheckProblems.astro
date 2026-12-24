@@ -1,0 +1,25 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
+// Every problem `cherami check` reports and its fix, read from the package at build time.
+import { PROBLEMS } from "../../../../packages/cherami/src/cli/check.ts";
+---
+
+<table>
+  <thead>
+    <tr>
+      <th scope="col">FAIL says</th>
+      <th scope="col">Fix</th>
+    </tr>
+  </thead>
+  <tbody>
+    {
+      Object.values(PROBLEMS).map(({ problem, fix }) => (
+        <tr>
+          <td>{problem}</td>
+          <td>{fix}</td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

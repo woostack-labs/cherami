@@ -6,6 +6,7 @@ import { Docs } from "../../components/docs";
 import ThemeVariables from "../../components/ThemeVariables.astro";
 import { themeVariablesToc } from "../../lib/theme-reference";
 import Base from "../../layouts/Base.astro";
+import { MOVED_ANCHORS } from "../../lib/moved";
 import { source } from "../../lib/source";
 import "../../styles/docs.css";
 
@@ -24,10 +25,20 @@ const { body: Content, toc } = await page.data.load();
 const pageTree = await source.serializePageTree(source.getPageTree());
 // The theme variables page is generated from the theme contract, after its authored intro.
 const themeVariables = page.slugs.join("/") === "reference/theme-variables";
+// Old links to a section that has moved to another page.
+const movedAnchors = MOVED_ANCHORS[Astro.url.pathname];
 const pageToc = themeVariables ? themeVariablesToc : toc;
 ---
 
 <Base title={`${page.data.title}: Cher Ami docs`} description={page.data.description} docs>
+  {
+    movedAnchors ? (
+      <script is:inline define:vars={{ movedAnchors }}>
+        const target = movedAnchors[location.hash.slice(1)];
+        if (target) location.replace(target);
+      </script>
+    ) : null
+  }
   <Docs
     client:load
     transition:persist="docs"

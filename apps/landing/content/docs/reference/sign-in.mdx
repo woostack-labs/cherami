@@ -1,0 +1,88 @@
+---
+title: Sign-in reference
+description: What tokens hold, how the board checks them, the cookies it sets and what it stores about people.
+---
+
+To set sign-in up, start with [Choose how people sign in](/docs/guides/sign-in/).
+
+## The session
+
+Every way of signing in ends in the same kind of session.
+
+|           | At the root of a host                | On a path, such as `/feedback`       |
+| --------- | ------------------------------------ | ------------------------------------ |
+| Cookie    | `__Host-cherami_session`             | `__Secure-cherami_session`           |
+| Sent with | Every request to the host            | Only requests under the path         |
+| Always    | `HttpOnly`, `Secure`, `SameSite=Lax` | `HttpOnly`, `Secure`, `SameSite=Lax` |
+| Lasts     | 30 days, renewed while it's used     | 30 days, renewed while it's used     |
+
+- OpenID Connect boards add a tag for the board to the name, such as `__Host-cherami_session_<tag>`.
+- The database holds only the cookie's SHA-256 hash.
+- Every change must carry the board's own `Origin`.
+- `__Secure-` doesn't stop another subdomain of your domain from setting a cookie with that name. Only put a board on a path if you control every subdomain.
+
+## What the board stores
+
+| For each                 | It stores                                                                  |
+| ------------------------ | -------------------------------------------------------------------------- |
+| Person                   | Their ID (your app's, or the provider's issuer and `sub`) and display name |
+| Session                  | The cookie's hash, the person and the expiry                               |
+| Used token               | Its ID, until it would have expired                                        |
+| OpenID Connect sign-in   | Its state, for 10 minutes or until it's used                               |
+| Address, for rate limits | A SHA-256 hash, never the address                                          |
+
+Any other claim, such as an email address, is ignored. Names refresh at each sign-in. `cherami check` with the secret leaves its test user's ID and name.
+
+Admins aren't stored. The board works out who's an admin from its config on every request.
+
+## OpenID Connect
+
+- The board uses the authorization code flow with S256 PKCE, a state and a nonce, and asks for the `openid profile` scopes. The provider must advertise S256 and the exact issuer.
+- It requires a signed ID token whose only audience is this client.
+- People are identified by the exact issuer and `sub`, never by email or name.
+- Everything the board sends to the provider goes to the issuer's origin or one in `endpointOrigins`, over HTTPS, and it follows no redirects.
+- Without a session, the board shows only the sign-in page.
+- The board logs a failed step and an error code, never a code, token or secret.
+
+## The handoff token
+
+With [signed handoffs](/docs/guides/signed-handoffs/), your app's server signs a JWT:
+
+| Claim   | Value                                                    |
+| ------- | -------------------------------------------------------- |
+| `sub`   | Your app's user ID, up to 255 characters                 |
+| `name`  | The name on posts, cut to 80 characters                  |
+| `aud`   | The board's `url`, with its path and no slash at the end |
+| `iss`   | `host.issuer`, if the board sets one                     |
+| `iat`   | When it was made                                         |
+| `exp`   | At most 2 minutes after `iat`                            |
+| `jti`   | A unique ID. The board accepts each once.                |
+| `nonce` | The `cherami_state` from `returnTo`                      |
+
+The board allows 30 seconds of clock difference.
+
+**Which key checks it** is fixed by the algorithm, never chosen by the token. HS256 is checked only with `CHERAMI_SECRET`. Public-key algorithms are checked only against your key set, and only those in `host.algorithms`. Anything else, `none` included, is refused. A board with both a secret and keys accepts both, each in its own way.
+
+**Why it's in the fragment.** Browsers never send the part after `#` to a server, so the token stays out of logs and `Referer` headers. The page removes it from the address bar and posts it to the board.
+
+**What `state` is for.** The board makes a random state for each sign-in and keeps it in the tab. It accepts a token only if the token carries that state, within 10 minutes. Otherwise someone could send a link holding their own token and sign another person in as themselves.
+
+**The secret** is read from the environment, used exactly as written, compared in constant time, and never logged or sent. The board refuses one under 32 bytes.
+
+**Your key set** is cached for its `max-age`, between 5 and 60 minutes (10 by default). An unknown `kid` makes the board fetch it again, at most every 30 seconds. If your app is down, keys from the last 24 hours still work.
+
+## Automatic sign-in
+
+With `host.autoSignIn`, the page, never the server, does the first sign-in:
+
+1. If there's no session and this browser session hasn't tried yet, it notes the try in the session cookie `__Host-cherami_auto_sign_in` (`__Secure-` on a path).
+2. It opens `host.signInUrl` with `prompt=none`.
+3. Your route answers with a token, or with `#error=login_required`. Neither shows an error on the board.
+
+It doesn't try after someone signs out, when the browser refuses the cookie, or when your route doesn't answer within 3 seconds. API and `/mcp` requests and crawlers are never redirected.
+
+## Launch links
+
+[A launch link](/docs/guides/native-app/) is `<board url><path>#launch=<token>`. Its token is like a handoff token with three differences: a header of `typ: cherami-launch+jwt`, no `nonce`, and 60 seconds at most. The board never accepts one kind in place of the other.
+
+No tab started the sign-in, so there's no state to match. **Anyone who opens the link within its minute is signed in as that person**, and someone could send their own link to sign another person in as themselves. Cher Ami accepts this because the worst case on a feedback board is a post or vote under the wrong name. Only your server can make a link, it works once, and the board shows "Signed in as Maya R. Not you? Sign out" until the person closes it or moves on after their first post or vote. If that isn't acceptable for your board, don't call `createLaunchUrl`.

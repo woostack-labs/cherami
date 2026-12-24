@@ -3,9 +3,10 @@
 import { DocsBody } from "fumadocs-ui/layouts/notebook/page";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import type { MDXComponents } from "mdx/types";
+import { Flow, Layers } from "./diagram";
 
 export function getMDXComponents(components?: MDXComponents) {
-  return { ...defaultMdxComponents, ...components } satisfies MDXComponents;
+  return { ...defaultMdxComponents, Flow, Layers, ...components } satisfies MDXComponents;
 }
 
 // `wrapper` gives the content Fumadocs' prose styles.

@@ -1,528 +1,77 @@
 ---
-title: Connect sign-in
-description: Set up OpenID Connect for a new web board or connect an existing app with signed handoffs.
+title: Choose how people sign in
+description: OpenID Connect for a new board, or signed handoffs for an app that already signs people in.
 ---
+
+The board never keeps passwords. Someone else says who a person is, in one of two ways:
+
+|                     | OpenID Connect                             | Signed handoffs                                 |
+| ------------------- | ------------------------------------------ | ----------------------------------------------- |
+| Use it for          | **Any new web board**                      | An existing app, or a board that uses them now  |
+| Who signs people in | A provider, such as Keycloak or your own   | Your app's server                               |
+| You add             | A client at the provider, and board config | A route in your app, and a secret on both sides |
+| Who can read        | Only people with access                    | Everyone                                        |
+| Native app launch   | No                                         | Yes                                             |
+| Automatic sign-in   | No                                         | Yes                                             |
+| `/mcp` for agents   | Off                                        | On                                              |
+
+You can't switch a board that's in use from one to the other: OpenID Connect needs a new, empty database. With neither, the board is read-only.
 
 ## OpenID Connect for new web boards
 
-[Walk through sign-in setup](/sign-in-setup/) with two examples. The guide doesn’t make changes or test your provider.
-
-### Decide who can use the board
-
-- **App-linked:** Ask the app owner to approve the board’s dedicated client and confirm the provider can enforce the app’s membership, device/account and freshness rules for it. Configure the provider to include a client-specific boolean eligibility claim in the signed ID token. Missing or false means no access. Sharing an issuer or receiving a valid ID token doesn’t prove eligibility. Stop if the owner cannot confirm equivalent rules, including whether the board’s independent session is appropriate for the app.
-- **Standalone:** Approve specific stable subjects (`sub`) from your chosen issuer. Neither a provider account nor a board approval grants admin rights. List admins separately. The board identifies people by exact issuer plus subject, never by email or name. Use the subjects issued **to this client**, particularly if the provider issues pairwise subjects.
-
-### Register and configure
-
-1. Use Cher Ami v0.9.0 or later. Start with a new, isolated database for each board and environment. Don’t point it at an existing board database or share it with a legacy runtime. Have the provider admin register a **confidential web client** per board and environment. Its exact redirect URI is the board’s canonical HTTPS URL plus `/api/auth/callback`, including the board’s path.
-2. For a standalone board, ask the provider admin to use the provider’s supported admin tools or documented process to obtain the exact `sub` values the issuer will send to this client for the people you want to approve. Pairwise subjects can differ from the IDs for another client or app, even at the same issuer. Before starting the board, you need at least one such subject in `approvedSubjects`. If the provider can’t supply the right subjects before startup, choose one that can. Don’t substitute email addresses or ask people to send you tokens.
-3. Set the config below in `cherami.config.ts` instead of `host`. Set the provider-issued secret in protected **board-server** settings under the name in `clientSecretEnv`. Don’t put the value in the config, browser, app, source control or logs. The client must use `client_secret_basic` (default) or `client_secret_post`. Allow only the specific trusted HTTPS origins the issuer documents for its authorization, token or key endpoints when they differ from its own origin (`endpointOrigins`).
-4. Apply the packaged migrations using your usual [Node](/docs/guides/node/), [Vercel](/docs/guides/vercel/) or Worker release steps. OIDC needs migration 0008 and a database adapter with OIDC storage support. The board refuses an existing identity/session store or a different environment, URL, issuer or client on a bound store. There is no in-place conversion or fallback to legacy sign-in. Serve any apps sharing the board’s origin within the same trust boundary. Don’t log callback queries or token exchanges at your proxy or application host.
-
-**Mossbell**, a fictional notes app. Callback: `https://mossbell.example/feedback/api/auth/callback`.
-
-```ts
-import { defineConfig } from "cherami/config";
-
-export default defineConfig({
-  url: "https://mossbell.example/feedback",
-  name: "Mossbell",
-  label: "Feedback",
-  oidc: {
-    freshBoard: true,
-    environment: "production",
-    mode: "app-linked",
-    appName: "Mossbell",
-    issuer: "https://id.mossbell.example",
-    clientId: "mossbell-feedback-web",
-    clientSecretEnv: "BOARD_OIDC_CLIENT_SECRET",
-    eligibilityClaim: "mossbell_feedback_eligible",
-  },
-});
-```
-
-**Reading Room**, a standalone board. Callback: `https://reading-room.example/ideas/api/auth/callback`.
-
-```ts
-import { defineConfig } from "cherami/config";
-
-export default defineConfig({
-  url: "https://reading-room.example/ideas",
-  name: "Reading Room",
-  label: "Feedback",
-  oidc: {
-    freshBoard: true,
-    environment: "production",
-    mode: "standalone",
-    issuer: "https://login.reading-room.example",
-    clientId: "reading-room-feedback-web",
-    clientSecretEnv: "BOARD_OIDC_CLIENT_SECRET",
-    approvedSubjects: ["reader-001", "reader-002"],
-    adminSubjects: ["reader-002"],
-  },
-});
-```
-
-### Check sign-in
-
-Open your actual board, select **Sign in** and use the provider normally. On return and after reload, confirm the expected board and account. Try an unapproved account: provider sign-in alone shouldn’t open the board. If you cancel, start again from the board; you don’t need to register another client. **Sign out** ends only the board session. The board doesn’t retain the provider’s tokens or continuously check eligibility at the provider.
-
-If the board says sign-in isn’t available, its log has one line with the step that failed and an error code, such as `cherami: sign-in unavailable (exchange: OAUTH_RESPONSE_BODY_ERROR)`:
-
-- `discovery`: the board couldn’t reach the provider or accept its published settings.
-- `exchange`: the provider refused the sign-in, or sent a token the board can’t accept. Check the client secret first.
-- `storage`: the board’s database failed.
-
-`cherami check` checks the board address and database. On OIDC boards it skips the legacy sign-in probes; it doesn’t verify registration, provider policy or a successful login. This path requires HTTPS discovery, authorization code flow with advertised S256 PKCE and a signed ID token for this client alone. [Google](https://developers.google.com/identity/openid-connect/openid-connect) and [Keycloak](https://www.keycloak.org/securing-apps/oidc-layers) document OIDC capabilities; live compatibility and app eligibility haven’t been verified. OAuth-only providers, public clients, anonymous access to these boards, native launch and automatic sign-in aren’t part of this path.
-
-## Legacy app-signed handoffs
-
-Use the rest of this guide for the existing signed-handoff flow, including [automatic sign-in](#sign-people-in-automatically) and [native apps](/docs/guides/native-app/).
-
-The board has no accounts of its own. When someone selects **Sign in**, the board sends them to your app. Your app's server signs a short-lived token for them with a secret it shares with the board, and sends them back. The board checks the token with the same secret. This guide adds your app's side: one secret and one route. [How sign-in works](/docs/explanation/sign-in/) explains the exchange in detail.
-
-You need:
-
-- A board with `url` set to its public address, such as `https://feedback.lantern.example`, or `https://lantern.example/feedback` for a board on a path of your site.
-- A server for your app that can add a route. `cherami/host` runs in Workers, in Node 22.18 or later and on Vercel.
-
-## 1. Make the secret
-
-The secret is a random string of at least 32 bytes. If you set up the board with `cherami init`, it's in the board's `.dev.vars` already, as `CHERAMI_SECRET`. Otherwise make one:
-
-```sh
-node -e "console.log(crypto.randomBytes(32).toString('base64url'))"
-```
-
-Keep it out of git and out of `cherami.config.ts`. Give the same value to both sides, as `CHERAMI_SECRET`:
-
-- **The board.** On Cloudflare, `pnpm exec wrangler secret put CHERAMI_SECRET` in the board's folder. [CHERAMI_SECRET](/docs/reference/configuration/#cherami_secret) has the other platforms.
-- **Your app's server.** As a secret or environment variable, the same way. The rest of this guide reads it from `env.CHERAMI_SECRET`.
-
-`cherami init` prints a command that copies the secret from `.dev.vars` to the board without showing it: `grep '^CHERAMI_SECRET=' .dev.vars | cut -d= -f2- | pnpm exec wrangler secret put CHERAMI_SECRET`.
-
-## 2. Install the helpers in your app
-
-In your app's package (not the board's), install the same release tag as the board:
-
-```sh
-pnpm add github:woostack-labs/cherami#v0.9.0
-```
-
-## 3. Add the sign-in route
-
-`signInHandler` is the whole route. Mount it at the address you'll put in `host.signInUrl`. The board opens it with `return_to` set to the board page to come back to:
-
-```ts
-import { signInHandler } from "cherami/host";
-
-// GET /feedback/sign-in?return_to=…
-const feedbackSignIn = signInHandler({
-  boardUrl: "https://feedback.lantern.example", // the board's url
-  secret: env.CHERAMI_SECRET,
-  // The person signed in to your app, as { id, name }, or null when nobody is.
-  getUser: async (request) => {
-    const user = await currentUser(request);
-    return user ? { id: user.id, name: user.displayName } : null;
-  },
-  // Someone signed out: through your app's own sign-in, then back to returnHere.
-  signIn: (request, returnHere) =>
-    Response.redirect(new URL(`/login?next=${encodeURIComponent(returnHere)}`, request.url).href, 303),
-});
-```
-
-`feedbackSignIn` takes a `Request` and returns a `Promise<Response>`, so it's a plain fetch handler:
-
-- In a Worker or on Vercel, return `feedbackSignIn(request)` from your route.
-- In Hono, `app.get("/feedback/sign-in", (c) => feedbackSignIn(c.req.raw))`.
-- On a Node server, turn the request into a `Request` first, as frameworks with Web-standard handlers do.
-
-For each request, it:
-
-1. Checks that `return_to` is a page on the board's exact address and carries the board's sign-in state: the same origin and, for a board on a path, that path or a page under it. If it isn't, it answers 400 "Not a sign-in from the feedback board" and redirects nowhere.
-2. Asks `getUser` who's signed in. If nobody is, it returns what `signIn` returns. `returnHere` is this route's full URL, `return_to` included, so after signing in your app sends the person back here and the sign-in carries on.
-3. Mints a token for the person and redirects (303) to the board page with the token in its fragment.
-
-For [automatic sign-in](#sign-people-in-automatically) (`prompt=none`), step 2 never calls `signIn`: someone signed out goes straight back to the board with no token.
-
-Only `id` and `name` reach the board. `id` is your app's stable user ID, up to 255 characters, and `name` is shown on the person's posts.
-
-`returnHere` comes from the request's URL. Behind a proxy that rewrites the host, check that your server sees the public address, or the person comes back to the wrong place after signing in.
-
-`signInHandler` checks its options when you call it, so a missing or short secret fails when your app starts, not on someone's first sign-in.
-
-`boardUrl` is the board's `url`, exactly: `https://feedback.lantern.example` for a board on its own host, or `https://lantern.example/feedback` for one on a path. It's also the token's audience, so a token minted for one board is refused by any other, including another path on the same site.
-
-## 4. Point the board at your app
-
-In the board's `cherami.config.ts`, set `host.signInUrl` to the route:
-
-```ts title="cherami.config.ts"
-url: "https://feedback.lantern.example",
-host: {
-  signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
-},
-```
-
-Deploy the board and your app, then select **Sign in** on the board.
-
-**Check:** you come back to the same page, the header shows your name, and a message says "Signed in as" and your name.
-
-`host.issuer` is optional. If you set it, pass the same value to `signInHandler` as `issuer`, and the board refuses tokens without it.
-
-## Sign people in automatically
-
-With `host.autoSignIn: true`, someone already signed in to your app opens the board and is signed in, with no **Sign in** and no login screen. `cherami init` turns it on; a board set up before it existed has it off until you add it:
-
-```ts title="cherami.config.ts"
-host: {
-  signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
-  autoSignIn: true,
-},
-```
-
-On the first visit in a browser session, when the person has no board session, the board's page opens `host.signInUrl` once with `prompt=none` added, the same "don't prompt" request as OpenID Connect's. Your route answers right away, either way:
-
-- Someone signed in to your app comes back with a token and lands signed in on the page they opened, path and query kept, after one redirect.
-- Someone signed out comes back with "not signed in" and no token. The board shows itself signed out, and **Sign in** works as before.
-
-`signInHandler` answers both. Only turn the switch on once your route does: a route that ignores `prompt=none` sends signed-out people to your login screen the moment they open the board. With the switch off, the board never sends `prompt=none` and behaves as before.
-
-The board tries once per browser session, and not again after someone signs out on the board. [How sign-in works](/docs/explanation/sign-in/#automatic-sign-in) has the details.
-
-**Check:** each check needs a fresh browser session with no board session. A new ordinary window doesn't give you one, because it shares the browser's session cookies. Use a private (incognito) window, and close every other private window first, since they share one session too. Or clear the board's cookies for its address in your browser's settings, which removes both its session and its note that it already tried. Signing out on the board isn't enough, because that notes a try too.
-
-- In a fresh private window, sign in to your app, then open the board in a tab of that window. After one quick redirect, the header shows your name, with no **Sign in**, no login screen and no "Signed in as" message.
-- Close that window and open another fresh private window. Without signing in to your app, open the board. It shows **Sign in** after one quick redirect, never your app's login screen, and reloading doesn't redirect again.
-
-## Open the board from a native app
-
-An in-app browser can't use the round trip above, because no board tab started the sign-in. `createLaunchUrl` in `cherami/host` makes a one-minute, one-use link that opens the board already signed in. [Open the board from a native app](/docs/guides/native-app/) shows the server route and the Expo call.
-
-## Build the route yourself
-
-If your sign-in can't fit one handler, for example because the route shows a form first, use the parts `signInHandler` is made of. They all take `secret` (or `key`, below).
-
-`handoffRedirect` checks `return_to`, mints the token and returns the URL to redirect to:
-
-```ts
-import { handoffRedirect, isNoPrompt } from "cherami/host";
-
-// GET /feedback/sign-in?return_to=…
-const user = await currentUser(request);
-// Someone signed out signs in to your app first, unless the board asked "don't prompt".
-if (!user && !isNoPrompt(request)) return Response.redirect(loginUrl(request.url), 303);
-const location = await handoffRedirect({
-  returnTo: url.searchParams.get("return_to"),
-  boardUrl: "https://feedback.lantern.example",
-  // null answers "not signed in", with no token.
-  user: user ? { id: user.id, name: user.displayName } : null,
-  secret: env.CHERAMI_SECRET,
-});
-if (!location) return new Response("Not a sign-in from the feedback board", { status: 400 });
-return Response.redirect(location, 303);
-```
-
-For anything that isn't a board page with a sign-in state, it returns null: answer with an error and redirect nowhere. `isNoPrompt` says whether the board asked "don't prompt" (`prompt=none`, for [automatic sign-in](#sign-people-in-automatically)); then never show your login screen, and pass `user: null` when nobody is signed in.
-
-`checkReturnTo` and `mintHandoffToken` are the two halves. Check `return_to` when the request arrives, and mint after the person signs in:
-
-```ts
-import { checkReturnTo, mintHandoffToken } from "cherami/host";
-
-const back = checkReturnTo(url.searchParams.get("return_to"), "https://feedback.lantern.example");
-if (!back) return new Response("Not a sign-in from the feedback board", { status: 400 });
-// Keep back.returnTo and back.state through your sign-in, then:
-const token = await mintHandoffToken({
-  boardUrl: "https://feedback.lantern.example",
-  user: { id: user.id, name: user.displayName },
-  state: back.state,
-  secret: env.CHERAMI_SECRET,
-});
-const target = new URL(back.returnTo);
-target.hash = `token=${token}`;
-return Response.redirect(target.href, 303);
-```
-
-`checkReturnTo` returns null unless the URL's origin (scheme, host and port) is exactly the board's and, for a board on a path, its path is the board's or under it, by whole segments and case. A prefix check isn't enough: `https://feedback.lantern.example.evil.example` starts with the board's address, and so does `https://lantern.example/feedbackx`. `https://lantern.example/feedback/../other` is `/other` once parsed, and a path with an escaped slash (`%2F`) or backslash (`%5C`) is always refused. Never mint a token for a URL that fails this check, or anyone could collect a token for a signed-in person.
-
-`state` is the board's `cherami_state` from `return_to`. `mintHandoffToken` signs it into the token as the `nonce` claim, and the board only accepts the token in the browser tab that started that sign-in. Pass the state through unchanged.
-
-## Mount the board in your own Worker
-
-The usual setup is the board in its own Worker, on its own hostname or on a path of your site through a zone route ([Serve the board on a path](/docs/guides/path/)). If your app is a Worker, you can instead serve the board from that same Worker, sending requests for the board's address to it. With the shared secret there's nothing else to wire up: the board reads `CHERAMI_SECRET` from the Worker's env, and so does your sign-in route.
-
-```ts title="src/worker.ts"
-import { createWorker, type Env } from "cherami";
-import { signInHandler } from "cherami/host";
-import config from "../cherami.config"; // url: "https://feedback.lantern.example"
-import lantern from "./app"; // your app's own fetch handler
-
-type LanternEnv = Env & { CHERAMI_SECRET: string };
-
-const board = createWorker(config);
-const boardHost = new URL(config.url!).hostname;
-
-export default {
-  fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    if (url.hostname === boardHost) return board.fetch!(request, env, ctx);
-    if (url.pathname === "/feedback/sign-in") {
-      return signInHandler({
-        boardUrl: config.url!,
-        secret: env.CHERAMI_SECRET,
-        getUser: (request) => lantern.currentUser(request),
-        signIn: (request, returnHere) =>
-          Response.redirect(new URL(`/login?next=${encodeURIComponent(returnHere)}`, request.url).href, 303),
-      })(request);
-    }
-    return lantern.fetch(request, env, ctx);
-  },
-} satisfies ExportedHandler<LanternEnv>;
-```
-
-Add both hostnames to `routes` in `wrangler.jsonc`, each as a Custom Domain, and set the secret once with `pnpm exec wrangler secret put CHERAMI_SECRET`. The board reads its `DB` and `ASSETS` bindings from the env it's passed, as a board in its own Worker does.
-
-For a board on a path of your app's own hostname, such as `url: "https://lantern.example/feedback"`, send it that path and everything under it instead, at their full path: `if (url.pathname === "/feedback" || url.pathname.startsWith("/feedback/")) return board.fetch!(request, env, ctx);`. The board takes its path off itself and redirects `/feedback` to `/feedback/`. Your app's own static assets mustn't claim the board's paths: keep `/feedback/*` out of the app's `assets` (or list it in `run_worker_first`).
-
-## Rotate the secret
-
-Changing the secret signs nobody out: sessions don't depend on it. Tokens live at most 2 minutes, so a sign-in in progress while you switch may need a second try.
-
-1. Make a new secret.
-2. Set it on the board and in your app, then deploy both.
-
-## Use a key pair
-
-Instead of a shared secret, your app can sign tokens with the private half of a key pair and publish the public half. [How sign-in works](/docs/explanation/sign-in/#the-secret-or-a-key-pair) compares the two.
-
-### 1. Create a signing key
-
-Create an ES256 key pair and print the private key as a JSON Web Key:
-
-```sh
-node --input-type=module -e '
-const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", privateKey)));
-'
-```
-
-Store the output as a secret in your app, never in git. In a Worker, that's `pnpm exec wrangler secret put FEEDBACK_SIGNING_KEY`. The steps below read it from `env.FEEDBACK_SIGNING_KEY`.
-
-An RSA key works too: use `alg: "RS256"`. The key can be a private JWK, a Web Crypto `CryptoKey` or a Node `KeyObject`. `publicJwks` publishes RSA, EC and OKP (Ed25519) keys only; other key types, such as shared secrets (`oct`) and ML-DSA (`AKP`), are refused, so a secret is never published. The key's algorithm must also be in the board's `host.algorithms`.
-
-### 2. Publish the public key
-
-Serve your key set at the address you'll put in `host.jwksUrl`, such as `/.well-known/jwks.json`:
-
-```ts
-import { jwksResponse, publicJwks } from "cherami/host";
-
-const key = { privateKey: JSON.parse(env.FEEDBACK_SIGNING_KEY), kid: "feedback-1", alg: "ES256" };
-
-// GET /.well-known/jwks.json
-const jwks = await publicJwks([{ key: key.privateKey, kid: key.kid, alg: key.alg }]);
-return jwksResponse(jwks);
-```
-
-`publicJwks` copies only the public members of each key (`n` and `e` for RSA, `crv`, `x` and `y` for EC, `crv` and `x` for OKP), so the private half, `key_ops` and `ext` are never published. Each key gets its `kid`, `alg` and `use`. `jwksResponse` lets the board cache it for 10 minutes; pass `{ maxAge }` in seconds to change that (the board keeps it 5 to 60 minutes).
-
-### 3. Sign with the key
-
-Pass `key` instead of `secret` to `signInHandler`, `handoffRedirect` or `mintHandoffToken`:
-
-```ts
-const feedbackSignIn = signInHandler({
-  boardUrl: "https://feedback.lantern.example",
-  issuer: "https://lantern.example", // the board's host.issuer
-  key,
-  getUser,
-  signIn,
-});
-```
-
-### 4. Point the board at your key set
-
-```ts title="cherami.config.ts"
-url: "https://feedback.lantern.example",
-host: {
-  jwksUrl: "https://lantern.example/.well-known/jwks.json",
-  issuer: "https://lantern.example",
-  signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
-},
-```
-
-`host.issuer` is optional, but recommended with a key pair: the board then refuses tokens with another issuer.
-
-### Mount the board in your own Worker with a key pair
-
-A board in your app's own Worker mustn't fetch `host.jwksUrl`: that would be your Worker fetching its own domain, which a Worker shouldn't do and which can't work in local dev. Give `jwtAuth` your public keys in-process with `keys`, and leave `host.jwksUrl` out of the config:
-
-```ts title="src/worker.ts"
-import { createWorker, jwtAuth, type Env } from "cherami";
-import { publicJwks } from "cherami/host";
-import config from "../cherami.config"; // host without jwksUrl
-
-type LanternEnv = Env & { FEEDBACK_SIGNING_KEY: string };
-
-const board = createWorker(config, {
-  auth: (env, resolved) =>
-    jwtAuth({
-      url: resolved.url!,
-      host: resolved.host!,
-      keys: () =>
-        publicJwks([{ key: JSON.parse((env as LanternEnv).FEEDBACK_SIGNING_KEY), kid: "feedback-1", alg: "ES256" }]),
-    }),
-});
-```
-
-Dispatch by hostname as in [Mount the board in your own Worker](#mount-the-board-in-your-own-worker). The [adapters reference](/docs/reference/adapters/#jwtauth) has every `jwtAuth` option.
-
-### Rotate the signing key
-
-1. Create a new key with a new `kid`, such as `feedback-2`.
-2. Publish both keys: pass both to `publicJwks`.
-3. Sign new tokens with the new key. The board fetches your key set again when it sees a `kid` it doesn't know.
-4. After a few minutes, remove the old key from the set. Tokens live at most 2 minutes, so none signed with it are still waiting.
-
-### Move from a key pair to the secret
-
-A board can accept both at once, so the move has no gap:
-
-1. Set the secret on the board and deploy it. A board that passes its own `jwtAuth({ url, host, keys })`, as in [Mount the board in your own Worker with a key pair](#mount-the-board-in-your-own-worker-with-a-key-pair), reads no secret by itself: add `secret: env.CHERAMI_SECRET` to that call.
-2. Switch your app to `secret`, or to `signInHandler`, and deploy it.
-3. Then remove `host.jwksUrl` (or the `keys` and the `auth` adapter) and your key set route.
-
-## Troubleshooting
-
-The board's Worker logs why it refused a token. Read them with `pnpm exec wrangler tail` in the board's folder, or in the `wrangler dev` output. A Node server or Vercel Function writes them to its own log.
-
-Start with [`cherami check`](/docs/reference/cli/#cherami-check) and the board's address: it tests the board and your sign-in route end to end, and names the problem.
-
-```sh
-pnpm exec cherami check https://feedback.lantern.example
-```
-
-### What cherami check reports
-
-Each `FAIL` line names one of these problems, followed by what it saw. Signed out, some answers can't show a problem, and those steps say `skip` with why: a route that sends someone to its login before checking `return_to`, as in [Build the route yourself](#build-the-route-yourself), or one that keeps the return URL in its session. They're safe setups, and the check never fails them. With the secret (`--secret`, or `CHERAMI_SECRET` from the environment or `.dev.vars`), it also signs a test user in and out, and tells a wrong secret from a wrong audience and a wrong clock.
-
-| cherami check says                                                          | Cause and fix                                                                                                                                                                                                                                                                                                                                  |
-| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The board isn't reachable                                                   | Check the address, that the board is deployed, and that its DNS record and route (a Custom Domain or zone routes in `wrangler.jsonc`, or your proxy) send this address to it.                                                                                                                                                                  |
-| Nothing answers at the board's address (404)                                | Check the board's route: a Custom Domain or zone routes for the path in `wrangler.jsonc`, your proxy, or your Vercel routes. A board on a path needs the path and everything under it.                                                                                                                                                         |
-| The page at this address isn't a Cher Ami board                             | The address answers, but with something else, or redirects. Check the board's route and its `url` setting, and that the address is the one people open.                                                                                                                                                                                        |
-| The board answers with an error                                             | Read the board's log (`pnpm exec wrangler tail`, or your server's log). [The board doesn't start](#the-board-doesnt-start) explains the messages, such as a missing `CHERAMI_SECRET`.                                                                                                                                                          |
-| The board's `url` setting isn't this address                                | Set `url` in `cherami.config.ts` to the board's public address, the one people open, then build and deploy it. Sign-in tokens are made for that address.                                                                                                                                                                                       |
-| The board's database isn't migrated                                         | Apply the migrations: `pnpm exec wrangler d1 migrations apply DB --remote` on Cloudflare, or `cherami migrate` on a Node server or Vercel. Apply them on every upgrade, before you deploy.                                                                                                                                                     |
-| The board can't use its database                                            | Check the database binding (`DB` in `wrangler.jsonc`) or `DATABASE_URL` and its token, and read the board's log for `cherami: health check failed`.                                                                                                                                                                                            |
-| The database isn't available for this board's sign-in mode                  | For OIDC, apply migration 0008 and use the dedicated database for this board URL, environment, issuer and client. Don't point legacy boards at OIDC databases.                                                                                                                                                                                 |
-| Sign-in isn't configured on the board                                       | Add `host` with `signInUrl` to `cherami.config.ts` ([step 4](#4-point-the-board-at-your-app)), then build and deploy the board. Without it the board is read-only.                                                                                                                                                                             |
-| Your app's sign-in route isn't reachable                                    | Check the address in `host.signInUrl` and that your app is deployed there.                                                                                                                                                                                                                                                                     |
-| Your app's sign-in route isn't there (404)                                  | Add the route at the address in `host.signInUrl`, such as `signInHandler` from `cherami/host`, or point `host.signInUrl` at the route you have, then deploy.                                                                                                                                                                                   |
-| Your app's sign-in route refuses the board's return URL                     | `boardUrl` in your app must be the board's `url` exactly, including the path for a board on one. A wrong `boardUrl` also gives tokens the wrong audience.                                                                                                                                                                                      |
-| Your app's sign-in route answers with an error                              | Read your app's log. A missing or short `CHERAMI_SECRET` in your app makes `signInHandler` throw when the app starts.                                                                                                                                                                                                                          |
-| Your app's sign-in route doesn't send a signed-out visitor to its sign-in   | Send someone signed out through your app's login and back to the route, as `signInHandler`'s `signIn` does with `returnHere`.                                                                                                                                                                                                                  |
-| Your app's sign-in route signs in a visitor who isn't signed in             | `getUser` must return null when nobody is signed in to your app. Otherwise anyone who opens the route gets a token.                                                                                                                                                                                                                            |
-| Your app's sign-in route accepts a `return_to` that isn't the board         | Signed out, it sent the visitor to the foreign address, or gave a token. Check `return_to` with `signInHandler`, `handoffRedirect` or `checkReturnTo`, and answer 400 for anything that isn't a page on the board: never redirect there, with a token or with `login_required`. Otherwise anyone could collect a token for a signed-in person. |
-| Your app's sign-in route doesn't answer `prompt=none` with `login_required` | `host.autoSignIn` is on, so the route must send someone signed out straight back with `#error=login_required` and never show its login screen. Use `signInHandler` from this release, or check `isNoPrompt(request)` first. Until then, turn `host.autoSignIn` off.                                                                            |
-| The key set at `host.jwksUrl` isn't usable                                  | Serve your public keys there with `publicJwks` and `jwksResponse`: status 200 and a JSON key set with a `kid` and an algorithm in `host.algorithms`.                                                                                                                                                                                           |
-| The secret is shorter than 32 bytes                                         | Use the board's `CHERAMI_SECRET`, such as the one `cherami init` made in `.dev.vars`.                                                                                                                                                                                                                                                          |
-| The clocks differ by more than 30 seconds                                   | Set the clock right (NTP) on the machine that's off: this one, your app's server or the board's. Tokens allow 30 seconds of difference.                                                                                                                                                                                                        |
-| Wrong secret: the board refused a token signed with this `CHERAMI_SECRET`   | Give the board and your app the same `CHERAMI_SECRET` and deploy both; check for a stray space or newline. A board with only a key pair has no secret to check it with. If the board sets `host.issuer`, pass it with `--issuer`.                                                                                                              |
-| Wrong audience: the board expects tokens for another address                | Set the board's `url` to the address people open it at, and pass the same address as `boardUrl` in your app.                                                                                                                                                                                                                                   |
-| Too many sign-ins from this address                                         | The board takes 20 token exchanges a minute from one address. Wait a minute and run the check again.                                                                                                                                                                                                                                           |
-| The board couldn't check the token: sign-in isn't available                 | The board couldn't fetch your key set. See ["Sign-in isn't available right now"](#sign-in-isnt-available-right-now).                                                                                                                                                                                                                           |
-| The board answered the sign-in with an unexpected error                     | Read the board's log for the request. A custom auth adapter must accept tokens from `cherami/host` for the check's round trip.                                                                                                                                                                                                                 |
-| The board refused a launch token                                            | Read the board's log for `cherami: rejected launch token`. A custom auth adapter needs `verifyLaunch` to accept launch links.                                                                                                                                                                                                                  |
-| The test user `cherami-check` is an admin                                   | Remove `cherami-check` from `host.adminUserIds`: the check's test user must never be an admin.                                                                                                                                                                                                                                                 |
-
-### "Please sign in again"
-
-The full message is "Please sign in again. That sign-in link expired or was already used." The board refused the token or the session. Find the log line that starts with `cherami: rejected handoff token:` (or `cherami: rejected launch token:` for a [launch link](/docs/guides/native-app/#troubleshooting)).
-
-| Log message ends with                                                                                | Cause and fix                                                                                                                                                                                                    |
-| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `signature verification failed: the token isn't signed with the board's CHERAMI_SECRET`              | Wrong secret: your app's `CHERAMI_SECRET` isn't the board's. Set the same value on both and deploy both. Check for a stray space or newline.                                                                     |
-| `the token is signed with HS256, but CHERAMI_SECRET isn't set on the board`                          | Your app signs with the secret, but the board has none. Set `CHERAMI_SECRET` on the board. A board with only a key pair refuses every HS256 token, so a forged header can't switch it to a secret.               |
-| `the token is signed with ES256, but the board only has CHERAMI_SECRET, which verifies HS256 tokens` | Your app signs with a key pair (the algorithm is named), but the board has only the secret. Pass `secret` instead of `key` in your app, or set `host.jwksUrl` on the board. `none` and `HS384` are refused too.  |
-| `no applicable key found in the JSON Web Key Set`                                                    | Key pair: the token's `kid` isn't in the key set at `host.jwksUrl`. Publish the key you sign with, under the same `kid`.                                                                                         |
-| `signature verification failed`                                                                      | Key pair: the token's `kid` is published, but with another key. Publish the public half of the key you sign with.                                                                                                |
-| `unexpected "aud" claim value`                                                                       | Wrong audience: `boardUrl` in your app isn't the board's `url`. Use exactly the same address, including the path for a board on one.                                                                             |
-| `unexpected "iss" claim value`                                                                       | `issuer` in your app isn't the board's `host.issuer`.                                                                                                                                                            |
-| `missing required "iss" claim`                                                                       | The board sets `host.issuer`, and your app passes no `issuer`. Pass the same value, or remove `host.issuer`.                                                                                                     |
-| `"exp" claim timestamp check failed`                                                                 | The token expired. Tokens live at most 2 minutes; check that your server's clock is right (the board allows 30 seconds of difference).                                                                           |
-| `"iat" claim timestamp check failed (too far in the past)`                                           | The token was issued more than 2½ minutes ago, or your server's clock is behind.                                                                                                                                 |
-| `missing required "nonce" claim`                                                                     | The token has no sign-in state. Use `signInHandler` or `handoffRedirect`, or pass `state` from `checkReturnTo` to `mintHandoffToken`.                                                                            |
-| `tokens may live at most 120 seconds`                                                                | The token's lifetime is over 2 minutes. `mintHandoffToken` never does this; check any other code that mints tokens.                                                                                              |
-| `the token has no display name (name claim)`                                                         | `user.name` was blank after trimming.                                                                                                                                                                            |
-| `sub, jti and nonce must be short strings`                                                           | The user ID, token ID or state is empty or over 255 characters.                                                                                                                                                  |
-| `it answers a different sign-in`                                                                     | The token's `nonce` isn't the state of the sign-in this tab started. Pass the state from `return_to` through unchanged.                                                                                          |
-| `an ID has a NUL character`                                                                          | The user ID or token ID contains a NUL character (U+0000), which the board never stores. Send IDs without it.                                                                                                    |
-| `a launch token can't be used as a handoff token`                                                    | The token came from `createLaunchUrl`, which is for opening the board from an app. The sign-in route mints with `signInHandler`, `handoffRedirect` or `mintHandoffToken`.                                        |
-| `not a sign-in token`                                                                                | The token is for a [feedback draft](/docs/guides/feedback-drafts/), from `createFeedbackDraftLaunch`, which the sign-in route doesn't take.                                                                      |
-| `already used`                                                                                       | Reused: each token works once. This happens when the same token URL is opened twice, for example by reloading it.                                                                                                |
-| `"alg" (Algorithm) Header Parameter value not allowed`                                               | Key pair: the token's algorithm isn't in the board's `host.algorithms`, which defaults to `["RS256", "ES256"]`. Add it there. HS256 is only ever checked with `CHERAMI_SECRET`, never through `host.algorithms`. |
-
-"Please sign in again" also appears when someone's session ends while they use the board, for example after they signed out in another tab, and when one address exchanges more than 20 tokens in a minute. Selecting **Sign in with \{app\}** starts a fresh sign-in.
-
-### The board doesn't start
-
-| Message                                                          | Fix                                                                                                                                                             |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| cherami: CHERAMI_SECRET is \{n\} bytes; it needs at least 32.    | Short secret: make a new one with `node -e "console.log(crypto.randomBytes(32).toString('base64url'))"` and set it on the board and in your app.                |
-| cherami: `host.jwksUrl` is missing and CHERAMI_SECRET isn't set. | The board has nothing to check tokens with. Set `CHERAMI_SECRET`, or [use a key pair](#use-a-key-pair). On Cloudflare, check the secret is set for this Worker. |
-
-A Node server or Vercel Function refuses to start with these. A Worker gets its secrets with each request, so every request answers 500 and the message is in its log.
-
-### "Sign-in isn't available right now"
-
-The full message is "Sign-in isn't available right now. You can keep reading. Try again in a moment." This only happens with a key pair: the board couldn't fetch your key set, so it couldn't check the token. The log says `cherami: sign-in unavailable`.
-
-Check that `host.jwksUrl` answers a `GET` with status 200 and a JSON key set within 3 seconds, and that the board's Worker can reach it (a `localhost` address only works while the board also runs locally). Once it does, **Try again** uses the same token if it's still valid. A board that fetched your keys recently can keep using them for up to 24 hours while your app is unreachable.
-
-### Back on the board, still signed out, with no message
-
-The browser dropped the token without sending it to the board, because it didn't match a sign-in this tab started. This happens when:
-
-- the state in `return_to` was changed or removed on the way;
-- the sign-in started in another tab or browser, or more than 10 minutes ago;
-- the browser blocks session storage for the board.
-
-Start the sign-in from the board, in the same tab, and pass `return_to` through unchanged. If your app's own sign-in sits in between, check it sends the person back to `returnHere` exactly.
-
-### Opening the board shows your app's login screen
-
-`host.autoSignIn` is on, and your sign-in route doesn't answer "don't prompt". Update the route to `signInHandler` from this release, or check `isNoPrompt(request)` before sending someone to your login, as in [Build the route yourself](#build-the-route-yourself). Until then, turn `host.autoSignIn` off.
-
-### Signed in to your app, but the board opens signed out
-
-Automatic sign-in tries once per browser session, so the board doesn't try again after an earlier visit while you were signed out of your app, or after you signed out on the board. Select **Sign in**, or start a fresh browser session: a private window (with every other private window closed), or after clearing the board's cookies. A new ordinary window shares the session, so it doesn't try again. It also doesn't try when the browser blocks cookies or session storage for the board, or when your app's sign-in route didn't answer within 3 seconds.
-
-### Signed in, then signed out after a reload on localhost
-
-The session cookie is `Secure`. Chrome and Firefox keep Secure cookies on `http://localhost`; Safari may not. Use Chrome or Firefox for local sign-in.
-
-### Your app answers "Not a sign-in from the feedback board"
-
-`signInHandler` answered 400, or `handoffRedirect` or `checkReturnTo` returned null: `return_to` isn't on the board's address or has no `cherami_state`. Check that the board's `url` and your app's `boardUrl` are the same, including the path for a board on one, and that your sign-in flow keeps the full `return_to` value.
-
-### Errors from cherami/host
-
-`signInHandler`, `mintHandoffToken`, `handoffRedirect` and `publicJwks` throw for a mistake in your app's code:
-
-| Message                                                                                                                      | Fix                                                                                                                                |
-| ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| cherami/host: `boardUrl` must be the board's address, such as https://feedback.example.com or https://example.com/feedback   | Pass the board's `url` from its config. The other `boardUrl` (or `boardOrigin`) messages name what's wrong with it, as `url`'s do. |
-| cherami/host: boardUrl is missing: pass the board's url from its config                                                      | Pass `boardUrl`.                                                                                                                   |
-| cherami/host: pass boardUrl or boardOrigin, not both                                                                         | Pass `boardUrl` only; `boardOrigin` is its earlier name.                                                                           |
-| cherami/host: the secret is missing: pass secret, the board's CHERAMI_SECRET (is it set in your app?), or key for a key pair | `secret` was undefined: set `CHERAMI_SECRET` in your app's environment, the same value as the board's.                             |
-| cherami/host: pass either secret or key, not both                                                                            | Pass `secret`, or `key` for a key pair.                                                                                            |
-| cherami/host: the secret is \{n\} bytes; it needs at least 32                                                                | Use the board's secret: at least 32 bytes, such as the one `cherami init` made.                                                    |
-| cherami/host: \{alg\} isn't accepted; use a public-key algorithm such as ES256                                               | Use a public-key algorithm such as `ES256` or `RS256`.                                                                             |
-| cherami/host: the signing key needs a kid                                                                                    | Give the key a `kid`, the same one you publish.                                                                                    |
-| cherami/host: expiresIn must be 1 to 120 seconds                                                                             | Leave `expiresIn` out, or set 1 to 120.                                                                                            |
-| cherami/host: user.id must be 1 to 255 characters                                                                            | Pass your app's user ID.                                                                                                           |
-| cherami/host: user.name is empty                                                                                             | Pass the name to show on posts.                                                                                                    |
-| cherami/host: state must be 1 to 255 characters                                                                              | Pass `state` from `checkReturnTo`.                                                                                                 |
-| cherami/host: \{kty\} keys can't be published; use an RSA, EC or OKP key                                                     | Publish an RSA, EC or OKP (Ed25519) key pair, not a shared secret or ML-DSA key.                                                   |
+<Flow
+  title="The board asks a provider who the person is"
+  parties={["Browser", "Board", "Provider"]}
+  steps={[
+    [0, 1, "Select Sign in"],
+    [1, 0, "Go to the provider"],
+    [0, 2, "Sign in there"],
+    [2, 0, "Go back with a one-time code"],
+    [0, 1, "Here's the code"],
+    [1, 2, "Swap the code for a signed ID token"],
+    [1, 0, "Signed in, if this person has access"],
+  ]}
+/>
+
+The [quick start](/docs/quick-start/) runs all of this on your computer. Then [connect your own provider](/docs/guides/openid-connect/).
+
+## Signed handoffs for existing apps
+
+<Flow
+  title="Your app's server vouches for the person"
+  parties={["Browser", "Board", "Your app"]}
+  steps={[
+    [0, 1, "Select Sign in"],
+    [1, 0, "Go to your app"],
+    [0, 2, "Open your app's sign-in route"],
+    [2, 0, "Go back with a signed, one-time token"],
+    [0, 1, "Here's the token"],
+    [1, 0, "Signed in"],
+  ]}
+/>
+
+Your app and the board share one secret. [Connect an existing app](/docs/guides/signed-handoffs/) adds it and the route. The sign-in options of `cherami init` set up this path.
+
+### Use a key pair
+
+Your app can sign with a private key instead, so a leak from the board can't sign anyone in. See [Sign handoffs with a key pair](/docs/guides/key-pair/).
+
+### Open the board from a native app
+
+<Flow
+  title="The app opens the board already signed in"
+  parties={["Your app", "Your server", "Board"]}
+  steps={[
+    [0, 1, "Ask for a link, signed in"],
+    [1, 0, "A one-minute, one-use link"],
+    [0, 2, "Open the link in the in-app browser"],
+  ]}
+/>
+
+This works only with signed handoffs. See [Open the board from a native app](/docs/guides/native-app/).
+
+## Something else
+
+- Your app already issues a credential of its own: [write an auth adapter](/docs/guides/auth-adapter/).
+- Sign-in fails: [Sign-in problems](/docs/reference/sign-in-errors/).
+- You want the details of tokens, cookies and what's stored: [Sign-in reference](/docs/reference/sign-in/).

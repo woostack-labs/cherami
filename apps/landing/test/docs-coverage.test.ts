@@ -2,7 +2,8 @@
 // See LICENSE for the additional term under section 7(b).
 // The docs must name every config field and every sign-in failure message the code has, with the
 // same wording. These tests read the package's source, so a new field or message fails until the
-// docs mention it. (Labels and theme variables are generated into the docs, so they need no check.)
+// docs mention it. (Labels, theme variables and
+// `cherami check`'s problems are generated into the docs, so they need no check.)
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
@@ -121,14 +122,6 @@ describe("docs coverage", () => {
       [],
       "errors missing from the docs",
     );
-  });
-
-  it("has a troubleshooting row for every problem cherami check reports", () => {
-    const problems = [...pkg("cli/check.ts").matchAll(/^ {4}problem: "([^"]*)",$/gm)].map((m) => m[1]!);
-    assert.ok(problems.includes("Wrong audience: the board expects tokens for another address"));
-    const guide = plain(doc("guides/sign-in.mdx"));
-    const rows = problems.filter((problem) => !guide.includes(`| ${problem} `));
-    assert.deepEqual(rows, [], "cherami check problems without a row in the sign-in guide's troubleshooting");
   });
 
   it("has the auth adapter guide require every check the built-in adapter makes", () => {

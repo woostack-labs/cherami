@@ -1,0 +1,70 @@
+---
+title: Run the board in your app's Worker
+description: Serve the board from a Worker you already have, instead of its own.
+---
+
+```ts title="src/worker.ts"
+import { createWorker, type Env } from "cherami";
+import { signInHandler } from "cherami/host";
+import config from "../cherami.config"; // url: "https://feedback.lantern.example"
+import lantern from "./app"; // your app's own fetch handler
+
+const board = createWorker(config);
+const boardHost = new URL(config.url!).hostname;
+
+export default {
+  fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.hostname === boardHost) return board.fetch!(request, env, ctx);
+    if (url.pathname === "/feedback/sign-in") {
+      return signInHandler({
+        boardUrl: config.url!,
+        secret: env.CHERAMI_SECRET,
+        getUser: (request) => lantern.currentUser(request),
+        signIn: (request, returnHere) =>
+          Response.redirect(new URL(`/login?next=${encodeURIComponent(returnHere)}`, request.url).href, 303),
+      })(request);
+    }
+    return lantern.fetch(request, env, ctx);
+  },
+} satisfies ExportedHandler<Env & { CHERAMI_SECRET: string }>;
+```
+
+This is for an app that's already a Worker and uses [signed handoffs](/docs/guides/signed-handoffs/). Most boards are simpler [in their own Worker](/docs/guides/cloudflare/), even [on a path of your site](/docs/guides/path/).
+
+1. Give your Worker the board's `DB` and `ASSETS` bindings, as in [what `cherami init` writes](/docs/reference/cli/#what-init-writes).
+2. Add both hostnames to `routes` in `wrangler.jsonc`, each as a Custom Domain.
+3. Set the secret once: `pnpm exec wrangler secret put CHERAMI_SECRET`. The board and your route both read it.
+
+**Check:** the board's address shows the board, your app's address still shows your app, and **Sign in** works.
+
+## On a path of your app's hostname
+
+Send the board its path and everything under it, unchanged:
+
+```ts
+if (url.pathname === "/feedback" || url.pathname.startsWith("/feedback/")) return board.fetch!(request, env, ctx);
+```
+
+Put your sign-in route somewhere else, such as `/feedback-sign-in`, and set `host.signInUrl` to it. Your app's own static files mustn't claim the board's path: keep `/feedback/*` out of its `assets`, or list it in `run_worker_first`.
+
+## With a key pair
+
+A Worker shouldn't fetch its own domain, so don't set `host.jwksUrl`. Give the board your public keys directly:
+
+```ts title="src/worker.ts"
+import { createWorker, jwtAuth, type Env } from "cherami";
+import { publicJwks } from "cherami/host";
+
+type LanternEnv = Env & { FEEDBACK_SIGNING_KEY: string };
+
+const board = createWorker(config, {
+  auth: (env, resolved) =>
+    jwtAuth({
+      url: resolved.url!,
+      host: resolved.host!,
+      keys: () =>
+        publicJwks([{ key: JSON.parse((env as LanternEnv).FEEDBACK_SIGNING_KEY), kid: "feedback-1", alg: "ES256" }]),
+    }),
+});
+```

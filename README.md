@@ -21,7 +21,7 @@ pnpm exec cherami init --name Lantern --app-url http://localhost:8788 --no-sign-
 pnpm dev   # http://localhost:8787
 ```
 
-The [quick start](https://landing.cher-ami.workers.dev/docs/quick-start/) adds sign-in, a theme and a deploy. There are guides for [Node](https://landing.cher-ami.workers.dev/docs/guides/node/), [Vercel](https://landing.cher-ami.workers.dev/docs/guides/vercel/) and [upgrading](https://landing.cher-ami.workers.dev/docs/guides/upgrade/), and [`examples/`](https://github.com/woostack-labs/cherami/tree/main/examples) has a working host for each platform.
+The [quick start](https://landing.cher-ami.workers.dev/docs/quick-start/) adds sign-in. There are guides for [Cloudflare](https://landing.cher-ami.workers.dev/docs/guides/cloudflare/), [Node](https://landing.cher-ami.workers.dev/docs/guides/node/), [Vercel](https://landing.cher-ami.workers.dev/docs/guides/vercel/) and [upgrading](https://landing.cher-ami.workers.dev/docs/guides/upgrade/), and [`examples/`](https://github.com/woostack-labs/cherami/tree/main/examples) has a working host for each platform.
 
 ## Contribute
 

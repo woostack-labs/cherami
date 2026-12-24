@@ -116,7 +116,6 @@ describe("cherami init", () => {
 
   it("writes exactly the files the docs show", () => {
     const reference = docBlocks("reference/cli.mdx");
-    const quickStart = docBlocks("quick-start.mdx");
     const signIn = initFiles({
       url: "http://localhost:8787",
       ...lantern,
@@ -130,9 +129,6 @@ describe("cherami init", () => {
     for (const [path, text] of Object.entries(signIn)) {
       expect(reference.get(path), `reference/cli.mdx: ${path}`).toBe(text);
     }
-    // The Quick start shows the config and the theme.
-    expect(quickStart.get("cherami.config.ts")).toBe(signIn["cherami.config.ts"]);
-    expect(quickStart.get("theme.css")).toBe(signIn["theme.css"]);
     const readOnly = initFiles({ url: "http://localhost:8787", ...lantern, signIn: null });
     expect(reference.get("cherami.config.ts (--no-sign-in)")).toBe(readOnly["cherami.config.ts"]);
     expect(reference.get("package.json (scripts)")).toBe(
