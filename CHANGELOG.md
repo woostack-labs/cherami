@@ -4,7 +4,7 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 ## [0.10.0] - 2026-12-24
 
-OpenID Connect sign-in now works on Cloudflare boards made by `cherami init`. On 0.9.0 it failed on every one of them, with any provider; boards on Node and Vercel weren't affected. Your app's server can also erase one person and everything of theirs from the board, with the new `erasePerson`; see [Erase a person](https://landing.cher-ami.workers.dev/docs/guides/erase-person/). Install it with `pnpm add github:woostack-labs/cherami#v0.10.0`.
+OpenID Connect sign-in now works on Cloudflare boards made by `cherami init`. On 0.9.0 it failed on every one of them, with any provider, and on a board in your own Worker with a compatibility date before 2026-12-22; boards on Node and Vercel weren't affected. Your app's server can also erase one person and everything of theirs from the board, with the new `erasePerson`; see [Erase a person](https://landing.cher-ami.workers.dev/docs/guides/erase-person/). Install it with `pnpm add github:woostack-labs/cherami#v0.10.0`.
 
 Boards on 0.9.0 need no config change. Every board needs the new migration, `0009_erase_person.sql`, before it deploys, whether or not you erase anyone: signing in reads its tables. Until then `/api/health` reports `database_not_migrated`.
 
@@ -52,7 +52,7 @@ Nothing is needed: without the new methods your adapter keeps working, and erasi
 
 ### Fixed
 
-- **OpenID Connect sign-in on Cloudflare boards made by `cherami init`.** The board couldn't reach any provider at the compatibility date `init` writes, and its log said `sign-in unavailable (discovery: no error code)`. The board still refuses a redirect from the provider's discovery, key or token address and never follows one. ([#109](https://github.com/woostack-labs/cherami/issues/109))
+- **OpenID Connect sign-in on Cloudflare boards made by `cherami init`.** The board couldn't reach any provider at the compatibility date `init` writes, or at any other before 2026-12-22 in your own Worker, and its log said `sign-in unavailable (discovery: no error code)`. The board still refuses a redirect from the provider's discovery, key or token address and never follows one. ([#109](https://github.com/woostack-labs/cherami/issues/109))
 
 ### Added
 
