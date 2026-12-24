@@ -10,7 +10,7 @@ Cher Ami has no npm package. Each release is a git tag, such as `v1.2.3`, that y
 In the board's folder, install the tag:
 
 ```sh
-pnpm add github:woostack-labs/cherami#v0.8.0
+pnpm add github:woostack-labs/cherami#v0.9.0
 ```
 
 pnpm records the tag and its commit in your lockfile, so every install gets the same files. The package runs no install scripts, so pnpm 10 doesn't ask you to approve it.
@@ -66,6 +66,12 @@ To upgrade by hand instead, install the new tag with `pnpm add github:woostack-l
 
 The board's database schema comes with the package, in `node_modules/cherami/dist/migrations`. The quick start's `wrangler.jsonc` points `migrations_dir` there, so Wrangler finds a new release's migrations by itself. Wrangler remembers which ones it applied in a table in the database.
 
-Migrations only move forward. To go back to an older version after a release added migrations, restore the database with [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) to before you applied them, then deploy the older tag.
-
 If you use your own database adapter, its migrations are yours to ship and apply. See [Write a database adapter](/docs/guides/database-adapter/#ship-its-migrations).
+
+## Go back to an older version
+
+Migrations only move forward, but an older version runs on a newer schema unless the changelog says otherwise. Install the older tag with `pnpm exec cherami upgrade --to vX.Y.Z`, redeploy, and leave the database migrated.
+
+Don't restore a backup to go back: that deletes every post, vote and comment made since. Restore one only if the data itself is damaged. On D1, use [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
+
+A board that signs in with OpenID Connect must stay on v0.9.0 or later. Older versions ignore that setting, so nobody could sign in and anyone could read the posts.

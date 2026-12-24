@@ -44,8 +44,8 @@ const isStatus = (value: string): value is Status => (STATUSES as readonly strin
 export function boardRoutes(boardConfig?: BoardConfig) {
   const app = new Hono<AppEnv>();
   app.onError((error, c) => {
-    if (privatePath(c.req.path)) return c.json({ error: "app_details_unavailable" }, 503, PRIVATE_NO_STORE);
     if (error instanceof HTTPException) return error.getResponse();
+    if (privatePath(c.req.path)) return c.json({ error: "app_details_unavailable" }, 503, PRIVATE_NO_STORE);
     console.error(error);
     return c.text("Internal Server Error", 500);
   });

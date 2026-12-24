@@ -215,7 +215,8 @@ export async function upgrade(
     log(
       [
         `cherami: ${target} is installed, an older version than ${current}.`,
-        "Migrations only move forward: if the newer version applied any to your database, restore it with D1 Time Travel before you deploy this one.",
+        "Deploy it and leave the database migrated: restoring a backup would lose everything posted since. Only restore one if the data itself is damaged.",
+        "The changelog says if an older version can't run on a newer schema. A board that signs in with OpenID Connect must stay on v0.9.0 or later.",
       ].join("\n"),
     );
     return 0;

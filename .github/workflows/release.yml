@@ -1,6 +1,6 @@
 name: Release
 
-# Runs when a version tag is pushed. Tags come from `pnpm release`, which runs the checks, commits the
+# Runs when a version tag is pushed. Tags come from `pnpm release`, which needs green CI, commits the
 # built package (dist/) on the tag, pushes it and creates the GitHub release itself (see "Cutting a
 # release" in the docs' Releases page). This verifies the tag: it's a release commit, and a fresh
 # build of its source commit is the same as its dist/. It doesn't rerun the checks: CI runs them on

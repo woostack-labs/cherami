@@ -10,6 +10,79 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 - Every board needs the new migration, `0009_erase_person.sql`, before it deploys, whether or not you erase anyone: signing in reads its tables. Until then `/api/health` reports `database_not_migrated`.
 - If you wrote your own adapters: `Database.erasure`, `AuthAdapter.verifyErase` and `Handoff.issuedAt` are new and optional. Without them your adapter keeps working, and erasing answers with a clear error. The board now refuses a sign-in whose `hostUserId` is empty.
 
+## [0.9.0] - 2026-12-23
+
+A new web board can sign people in with OpenID Connect, straight from an identity provider, with the new `oidc` config; see [Connect sign-in](https://landing.cher-ami.workers.dev/docs/guides/sign-in/#openid-connect-for-new-web-boards). An app that signs people in to the board itself can open a feedback draft with a few private details, such as its version, that only board admins can read, with the new `appDetails` setting; see [Open a feedback draft with app details](https://landing.cher-ami.workers.dev/docs/guides/feedback-drafts/). Install it with `pnpm add github:woostack-labs/cherami#v0.9.0`.
+
+Boards on 0.8.0 keep working with no config change: with `oidc` and `appDetails` unset, posts, votes, comments, sessions and sign-in through your app work as before. Apply the two new migrations, `0007_private_app_details.sql` and `0008_oidc.sql`, before you deploy.
+
+### Upgrade from 0.8.0
+
+1. Install the new tag in the board. In the board's folder, `pnpm exec cherami upgrade` installs it and names the new migrations; by hand, it's `pnpm add github:woostack-labs/cherami#v0.9.0`. Your app's server can stay on 0.8.0 unless you want `appDetails`, which needs `cherami/host` from 0.9.0.
+2. Apply the new migrations to the deployed database, then deploy. Both only add tables, and leave your posts, votes, comments and sessions as they are.
+
+   On Cloudflare Workers (D1), in the board's folder:
+
+   ```sh
+   pnpm exec wrangler d1 migrations apply DB --remote
+   pnpm exec wrangler deploy
+   ```
+
+   (`pnpm run deploy`, the script `cherami init` writes, runs both in that order.)
+
+   On a Node server with libSQL, rebuild and migrate, then start the new version. For Turso, use its `libsql://` URL and set `DATABASE_AUTH_TOKEN` too:
+
+   ```sh
+   pnpm exec cherami build
+   DATABASE_URL=file:board.db pnpm exec cherami migrate
+   ```
+
+   On a Node server with Postgres, the same, with the database's own URL:
+
+   ```sh
+   pnpm exec cherami build
+   DATABASE_URL=postgres://user:password@host:5432/board pnpm exec cherami migrate
+   ```
+
+   On Vercel, deploy: the build command runs both.
+
+3. Check the live board: `pnpm exec cherami check <board url>`.
+
+A board on 0.5.0 or later can come straight to 0.9.0 with the same steps, which also apply `0006_comments.sql` if it's missing. Read the upgrade notes of the versions in between.
+
+To go back, redeploy 0.8.0 and leave the database migrated: 0.8.0 runs on the new tables, and is tested on them with D1, libSQL and Postgres. Don't restore a backup, which would lose everything posted since. A board that uses OpenID Connect shouldn't go below 0.9.0: older versions ignore `oidc`, so nobody could sign in and anyone could read its posts.
+
+#### If you wrote your own adapter
+
+Nothing is needed while `oidc` and `appDetails` are unset.
+
+- **For `appDetails`,** a database adapter adds `appDetails` (`AppDetailsRecords`): `stage`, `claim`, `createPost`, `read`, `check` and `prune`, on the tables in `0007_private_app_details.sql`. An auth adapter adds `verifyDraftRegistration`, and `verifyLaunch` if it has none. For a launch credential with `draft: true`, `verifyLaunch` must also return `draftExpiresAt`: the credential's own expiry in milliseconds, before any clock tolerance. Without it, people are signed in but the draft never opens, and nothing says why. [Adapter interfaces](https://landing.cher-ami.workers.dev/docs/reference/adapters/#private-app-details) says what each must do.
+- **For `oidc`,** a database adapter adds `oidc`: `binding`, `bindFresh`, `claimLegacy`, `begin` and `claim`, on the tables in `0008_oidc.sql`. `begin` replaces a browser's earlier sign-in, and `claim` returns and deletes one in a single step, so a callback works once. An auth adapter can't be combined with `oidc`.
+- A board that turns either on refuses to start with an adapter that lacks it. `databaseContract` in `cherami/testing` hasn't changed and doesn't check these methods.
+
+#### Type changes, for code beyond the config
+
+- **The resolved `Labels` has 22 new required keys** for app details: `includeAppDetails`, `appDetailsPrivacy`, `seeAppDetails`, `appDetailsTitle`, `appDetailsReview`, `backToDraft`, `removeDetail`, `removeDetailFor`, `detailRemoved`, `removeAllDetails`, `allDetailsRemoved`, `appDetailsExpired`, `appDraftEnded`, `appDetailsCheck`, `appDetailsPostFailed`, `appDraftPostUnknown`, `viewPrivateAppDetails`, `privateAppDetailsTitle`, `sharedAppDetails`, `privateAppDetailsEmpty`, `privateAppDetailsError` and `closeAppDetails`. Breaking only for code that builds a whole `Labels` object, such as a test fixture: add them, or start from `DEFAULT_LABELS`. A config's `labels` takes any of them, all optional.
+- New and optional, so existing code compiles: `CheramiConfig.oidc`, `CheramiConfig.appDetails`, `BoardConfig.oidc`, `BoardConfig.appDetails`, `PublicConfig.appDetails`, `PublicConfig.signIn.method` (`"oidc"`), `Database.appDetails`, `Database.oidc`, `AuthAdapter.verifyDraftRegistration` and `Launch.draftExpiresAt`.
+- New from `cherami`: the `AppDetail`, `AppDetailsRecords`, `DraftKey` and `DraftRegistration` types.
+- New from `cherami/config`: the `OidcConfig` type.
+- New from `cherami/host`: `createFeedbackDraftLaunch` and the `AppDetail` and `FeedbackDraftLaunchOptions` types.
+- Nothing else changed: `cherami/node`, `cherami/vercel`, `cherami/s3`, `cherami/vercel-blob` and `cherami/testing` export the same types as in 0.8.0.
+
+### Added
+
+- OpenID Connect sign-in, for a new board with its own empty database and an `https` address. Set `oidc` instead of `host`, with the provider's issuer, a confidential client and the name of the variable that holds its secret. Access is either `"app-linked"` (the provider's signed ID token says who may use the board) or `"standalone"` (you list the approved people), and admins are listed separately. Only people with access can read the board, and `/mcp` is off. An existing board can't move to it: the board refuses a database that already has people or posts in it, or that belongs to another board, provider or environment. It has been tested with a stand-in provider, so try yours before you invite people.
+- Private app details. With `appDetails: true`, your app's server calls `createFeedbackDraftLaunch` from `cherami/host` with up to six short labelled values and gets a link that opens a signed-in draft. The person sees the details, can remove any, and has to tick a box to send them. Admins read them from a post's More (⋯) menu for 90 days; they're never in the post itself, the MCP server or webhooks. It needs sign-in through your app, an `https` address and `0007_private_app_details.sql`.
+- `cherami check` recognises a board that uses OpenID Connect. It checks the address and the database, and leaves the provider to you: sign in from a browser. `/api/health` answers `board_storage_unavailable` when the database belongs to a different sign-in setup.
+- When OpenID Connect sign-in fails because of the provider, the client's settings or the database, the board logs one line with the step (`discovery`, `exchange` or `storage`) and an error code. It never logs a code, token or secret.
+- Theme variables `--ca-app-details-viewport-height` and `--ca-draft-checkbox-size`, both only for app details.
+
+### Changed
+
+- To go back to an older version, redeploy it and leave the database migrated. The [upgrade guide](https://landing.cher-ami.workers.dev/docs/guides/upgrade/#go-back-to-an-older-version) and `cherami upgrade --to` used to say to restore the database, which deletes everything posted since the upgrade.
+- JSON request bodies, including those sent to `/mcp`, are limited to 64 KB, more than the longest post needs. The limit applies while the body is read, and a longer one gets a 413.
+- `verifyWebhook` from `cherami/host` reads at most 256 KB, more than any event the board sends. A longer body throws `WebhookVerificationError` with "Webhook body is too long", so a receiver that follows the guide answers 401.
+
 ## [0.8.0] - 2026-12-13
 
 Posts can have comments now, and a post's page lists its changes among them in one timeline. Comments are off unless you turn them on with the new `comments` setting (`"signed-in"`, `"authors"` or `"admins"`); see [Turn on comments](https://landing.cher-ami.workers.dev/docs/guides/comments/). The board can also send signed webhooks about posts, images and comments to your own endpoints, with the new `webhooks` config; see [Send webhooks](https://landing.cher-ami.workers.dev/docs/guides/webhooks/). Install it with `pnpm add github:woostack-labs/cherami#v0.8.0`.

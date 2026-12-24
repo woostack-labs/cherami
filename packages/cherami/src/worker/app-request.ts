@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import type { Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type { Board, InputsFor } from "./board";
 import { can, type Action, type Viewer } from "./identity";
 import { consume, type LimitName } from "./rate-limit";
@@ -36,12 +37,18 @@ export async function limited(c: Context<AppEnv>, name: LimitName, subject: stri
   return c.json({ error: "rate_limited", retryAfter }, 429, { ...noStore, "retry-after": String(retryAfter) });
 }
 
+/** The most bytes `readJson` reads: room for the longest post, with every character escaped. */
+const JSON_MAX_BYTES = 64 * 1024;
+
+/** The request's JSON body, or undefined when it isn't JSON. Answers 413 when it's over 64 KB. */
 export async function readJson(c: Context<AppEnv>): Promise<unknown> {
   try {
-    return await c.req.json();
+    const bytes = await readAtMost(c.req.raw, JSON_MAX_BYTES);
+    if (bytes) return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return undefined;
   }
+  throw new HTTPException(413, { res: c.json({ error: "too_large", max: JSON_MAX_BYTES }, 413, noStore) });
 }
 
 /** The request's body, or null when it's longer than `max` bytes. */

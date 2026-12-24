@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
+import { postgresDatabase as previousDatabase } from "cherami-previous";
 import { Client, Pool } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { migrate, postgresTarget } from "../../src/cli/migrate";
@@ -7,6 +8,7 @@ import { postgresDatabase } from "../../src/worker/postgres";
 import { appDetailsContract } from "../worker/app-details-contract";
 import { databaseContract } from "../worker/database-contract";
 import { oidcStorageContract } from "../worker/oidc-storage-contract";
+import { rollbackContract } from "../worker/rollback-contract";
 import { createDatabase, POSTGRES_URL } from "./postgres";
 
 // The Postgres adapter on a real server, on its own migrations applied by cherami migrate. One
@@ -36,6 +38,7 @@ describe.skipIf(!POSTGRES_URL)("Postgres", () => {
     const opened = pool;
     return {
       db: postgresDatabase(opened),
+      previous: previousDatabase(opened),
       deletePost: async (id: number) => {
         await opened.query("DELETE FROM posts WHERE id = $1", [id]);
       },
@@ -54,6 +57,7 @@ describe.skipIf(!POSTGRES_URL)("Postgres", () => {
   databaseContract("Postgres", fresh);
   appDetailsContract("Postgres", fresh);
   oidcStorageContract(fresh);
+  rollbackContract("Postgres", fresh);
 
   it("makes an older sign-in wait for an erase under way, and refuses it", async () => {
     const { db, count } = await fresh();
@@ -62,7 +66,8 @@ describe.skipIf(!POSTGRES_URL)("Postgres", () => {
     // Holds the erase halfway: it has remembered Maya but not committed, so nobody else sees that yet.
     const holder = await pool!.connect();
     const waiting = async (n: number) => {
-      const locks = "SELECT COUNT(DISTINCT pid)::int AS n FROM pg_locks WHERE NOT granted";
+      const locks =
+        "SELECT COUNT(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
       await expect.poll(async () => (await pool!.query(locks)).rows[0].n).toBeGreaterThanOrEqual(n);
     };
     try {
