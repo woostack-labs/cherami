@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { createClient, type Client } from "@libsql/client";
-import { Client as PgClient, Pool } from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { libsqlTarget, migrate, postgresTarget } from "../../src/cli/migrate";
+import type { Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { erasePerson } from "../../src/host";
-import { libsqlDatabase } from "../../src/worker/libsql";
 import { postgresDatabase } from "../../src/worker/postgres";
 import { s3Storage } from "../../src/worker/s3";
 import { vercelBlobStorage } from "../../src/worker/vercel-blob";
 import { eraseRoutes, TABLES } from "../worker/erase-routes";
-import { createDatabase, POSTGRES_URL } from "./postgres";
+import { POSTGRES_URL } from "./postgres";
 import { S3_BUCKET, S3_KEYS, S3_REGION, startS3StandIn } from "./s3-stand-in";
+import { migratedLibsql, migratedPostgres } from "./shared";
 
 // Erasing on libSQL and Postgres, with the S3 and Vercel Blob storages (D1 and R2 are in
 // test/worker/erase.test.ts). No cloud service is called.
@@ -24,36 +22,22 @@ beforeAll(async () => {
 afterAll(() => s3.close());
 const s3Files = () => s3Storage({ endpoint: s3.endpoint, region: S3_REGION, bucket: S3_BUCKET, ...S3_KEYS });
 
-let client: Client | undefined;
-afterEach(() => client?.close());
 async function libsql() {
-  const opened = createClient({ url: ":memory:" });
-  client = opened;
-  await migrate(libsqlTarget(opened), "src/worker/d1/migrations");
+  const { client, db } = await migratedLibsql();
   return {
-    db: libsqlDatabase(opened),
+    db,
     rows: async (table: string) =>
-      (await opened.execute(`SELECT * FROM ${table} ORDER BY 1`)).rows.map((row) => ({ ...row })),
+      (await client.execute(`SELECT * FROM ${table} ORDER BY 1`)).rows.map((row) => ({ ...row })),
   };
 }
 eraseRoutes("libSQL and an S3-compatible bucket", async () => ({ ...(await libsql()), storage: s3Files() }));
 eraseRoutes("libSQL and Vercel Blob", async () => ({ ...(await libsql()), storage: vercelBlobStorage() }));
 
 describe.skipIf(!POSTGRES_URL)("Postgres", () => {
-  let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
   let pool: Pool | undefined;
-  afterAll(async () => {
-    await pool?.end();
-    await database?.drop();
-  });
   eraseRoutes("Postgres and an S3-compatible bucket", async () => {
     if (!pool) {
-      database = await createDatabase();
-      const migrating = new PgClient({ connectionString: database.url });
-      await migrating.connect();
-      await migrate(postgresTarget(migrating), "src/worker/postgres/migrations");
-      await migrating.end();
-      pool = new Pool({ connectionString: database.url, max: 4 });
+      pool = await migratedPostgres();
     } else {
       await pool.query(`TRUNCATE ${TABLES.join(", ")} CASCADE`);
     }

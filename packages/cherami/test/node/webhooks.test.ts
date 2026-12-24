@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { createClient, type Client } from "@libsql/client";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Webhook } from "standardwebhooks";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import demo from "../../../../examples/demo-host/cherami.config";
-import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import { publicConfig, resolveConfig } from "../../src/config/resolve";
 import type { CheramiConfig, WebhookConfig } from "../../src/config/types";
 import { mintHandoffToken, verifyWebhook, WebhookVerificationError } from "../../src/host";
@@ -18,7 +13,7 @@ import { signWebhook, webhookKey } from "../../src/host/webhook";
 import { serve, type BoardServer } from "../../src/node";
 import { createFunction } from "../../src/vercel";
 import type { Database } from "../../src/worker/database";
-import { libsqlDatabase } from "../../src/worker/libsql";
+import { clientFolder, migratedLibsql } from "./shared";
 
 // Webhooks on the Node entry (and Vercel's), against a real HTTP receiver, and the signatures
 // against the official Standard Webhooks library.
@@ -29,13 +24,8 @@ const HOOK_SECRET = `whsec_${Buffer.from(crypto.getRandomValues(new Uint8Array(3
 const OTHER_SECRET = `whsec_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64")}`;
 
 // A stand-in for the board's built files: these tests only use the API.
-const assets = mkdtempSync(join(tmpdir(), "cherami-webhooks-"));
-writeFileSync(
-  join(assets, "index.html"),
-  "<!doctype html>\n<html>\n  <head>\n    <title>Feedback</title>\n  </head>\n</html>\n",
-);
+const assets = clientFolder();
 
-let client: Client | undefined;
 let board: BoardServer | undefined;
 let receiver: Server | undefined;
 
@@ -49,21 +39,12 @@ afterEach(async () => {
   receiver?.closeAllConnections();
   receiver?.close();
   receiver = undefined;
-  client?.close();
-  client = undefined;
   vi.restoreAllMocks();
 });
 afterAll(() => {
   delete process.env.CHERAMI_SECRET;
   delete process.env.CHERAMI_WEBHOOK_SECRET;
-  rmSync(assets, { recursive: true, force: true });
 });
-
-async function migrated() {
-  client = createClient({ url: ":memory:" });
-  await migrate(libsqlTarget(client), "src/worker/d1/migrations");
-  return libsqlDatabase(client);
-}
 
 type Received = { headers: IncomingMessage["headers"]; body: string };
 
@@ -92,7 +73,8 @@ const hooked = (url: string, more: Partial<WebhookConfig> = {}): CheramiConfig =
 });
 
 async function startBoard(config: CheramiConfig, database?: Database) {
-  board = await serve({ config, database: database ?? (await migrated()), assets, port: 0, hostname: "127.0.0.1" });
+  database ??= (await migratedLibsql()).db;
+  board = await serve({ config, database, assets, port: 0, hostname: "127.0.0.1" });
   return board.url;
 }
 
@@ -407,7 +389,7 @@ describe("cherami/node", () => {
 
   it("sends the hide or unhide the request made, even when another admin's lands before the read back", async () => {
     const { url: hook, received } = await listen((_, response) => response.writeHead(200).end());
-    const database = await migrated();
+    const database = (await migratedLibsql()).db;
     const comments = database.comments!;
     // Another admin undoes each change between this request's write and its read back.
     const raced: Database = {
@@ -462,7 +444,6 @@ describe("cherami/node", () => {
     const plain = await newPost(plainUrl, plainCookie);
     const plainMs = performance.now() - started;
     await board!.close();
-    client!.close();
 
     const { url: hook, received } = await listen(() => {});
     const url = await startBoard(hooked(hook));
@@ -488,7 +469,7 @@ describe("cherami/vercel", () => {
     const { url: hook, received } = await listen((_, response) => response.writeHead(204).end());
     const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
     vercel[CONTEXT] = { get: () => ({ waitUntil }) };
-    const fn = createFunction({ config: hooked(hook), database: await migrated(), client: assets });
+    const fn = createFunction({ config: hooked(hook), database: (await migratedLibsql()).db, client: assets });
     const call = (path: string, init: RequestInit) =>
       fn.fetch(new Request(`https://cherami-abc123.vercel.app${path}`, init));
     const token = await mintHandoffToken({

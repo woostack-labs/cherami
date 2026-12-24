@@ -3,24 +3,19 @@
 // Image uploads through the Node and Vercel entries, with the S3 and Vercel Blob adapters: the same
 // checks, privacy rules and serving as a Worker board with R2 (test/worker/images.test.ts). The S3
 // bucket is a local stand-in and the Blob store an in-memory one, so no cloud service is called.
-import { createClient, type Client } from "@libsql/client";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import demo from "../../../../examples/demo-host/cherami.config";
-import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import { serve } from "../../src/node";
 import { createFunction } from "../../src/vercel";
 import type { AuthAdapter } from "../../src/worker/auth";
 import { IMAGE_DELETE_AFTER } from "../../src/worker/database";
-import { libsqlDatabase } from "../../src/worker/libsql";
 import type { PostDetail } from "../../src/worker/posts";
 import { s3Storage } from "../../src/worker/s3";
 import { vercelBlobStorage } from "../../src/worker/vercel-blob";
 import { contains, JPEG, jpegWithGps, PNG } from "../fixtures/images";
 import { files, standIn } from "./blob-stand-in";
 import { S3_BUCKET, S3_KEYS, S3_REGION, startS3StandIn } from "./s3-stand-in";
+import { clientFolder, migratedLibsql } from "./shared";
 
 vi.mock("@vercel/blob", () => import("./blob-stand-in"));
 
@@ -37,11 +32,10 @@ const auth: AuthAdapter = {
   isAdmin: (user) => user.hostUserId === "admin",
 };
 // The prebuilt UI's folder; these tests only call the API.
-const client = mkdtempSync(join(tmpdir(), "cherami-images-"));
-writeFileSync(join(client, "index.html"), "<!doctype html>\n<html><head><title>Feedback</title></head></html>\n");
+const client = clientFolder();
 
 let s3: Awaited<ReturnType<typeof startS3StandIn>>;
-let libsql: Client;
+let libsql: Awaited<ReturnType<typeof migratedLibsql>>;
 let close: () => Promise<unknown> = async () => {};
 beforeAll(async () => {
   s3 = await startS3StandIn();
@@ -49,21 +43,11 @@ beforeAll(async () => {
 afterEach(async () => {
   await close();
   close = async () => {};
-  libsql?.close();
   vi.restoreAllMocks();
   standIn.sendLength = true;
   s3.options.sendLength = true;
 });
-afterAll(async () => {
-  await s3.close();
-  rmSync(client, { recursive: true, force: true });
-});
-
-async function migrated() {
-  libsql = createClient({ url: ":memory:" });
-  await migrate(libsqlTarget(libsql), "src/worker/d1/migrations");
-  return libsqlDatabase(libsql);
-}
+afterAll(() => s3.close());
 
 /** A board on one platform: sends a request to it, and reads a stored file's bytes. */
 interface Platform {
@@ -78,7 +62,8 @@ const platforms: { name: string; start: () => Promise<Platform> }[] = [
     name: "a Node server with an S3-compatible bucket",
     async start() {
       const storage = s3Storage({ endpoint: s3.endpoint, region: S3_REGION, bucket: S3_BUCKET, ...S3_KEYS });
-      const board = await serve({ config, database: await migrated(), auth, storage, assets: client, port: 0 });
+      libsql = await migratedLibsql();
+      const board = await serve({ config, database: libsql.db, auth, storage, assets: client, port: 0 });
       close = () => board.close();
       return {
         send: (path, init) => fetch(`${board.url}${path}`, init),
@@ -95,7 +80,8 @@ const platforms: { name: string; start: () => Promise<Platform> }[] = [
   {
     name: "a Vercel Function with a private Vercel Blob store",
     async start() {
-      const board = createFunction({ config, database: await migrated(), auth, storage: vercelBlobStorage(), client });
+      libsql = await migratedLibsql();
+      const board = createFunction({ config, database: libsql.db, auth, storage: vercelBlobStorage(), client });
       return {
         send: (path, init) => board.fetch(new Request(`https://cherami-abc123.vercel.app${path}`, init)),
         stored: (key) => files.get(key)?.bytes,
@@ -207,7 +193,10 @@ describe.each(platforms)("images on $name", ({ start }) => {
     expect((await call("GET", `/api/images/${drop}`, { cookie: admin })).status).toBe(404);
     expect(board.stored(drop)).toBeDefined();
 
-    await libsql.execute({ sql: "UPDATE post_images SET removed_at = removed_at - ?", args: [IMAGE_DELETE_AFTER] });
+    await libsql.client.execute({
+      sql: "UPDATE post_images SET removed_at = removed_at - ?",
+      args: [IMAGE_DELETE_AFTER],
+    });
     await call("PUT", `/api/posts/${post.id}/vote`, { cookie: admin });
     await vi.waitFor(() => expect(board.stored(drop)).toBeUndefined());
     expect(board.stored(keep)).toBeDefined();

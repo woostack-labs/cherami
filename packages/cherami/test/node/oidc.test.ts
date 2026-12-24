@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { createClient, type Client } from "@libsql/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import { publicConfig, resolveConfig } from "../../src/config/resolve";
 import type { CheramiConfig } from "../../src/config/types";
 import { createHandler, type BoardHandler } from "../../src/worker/handler";
-import { libsqlDatabase } from "../../src/worker/libsql";
 import { fixtureIssuer, PEOPLE } from "../fixtures/oidc-issuer";
+import { emptyLibsql, migratedLibsql } from "./shared";
 
 const issuer = "https://issuer.example.test";
 const origin = "https://board.example.test";
@@ -41,14 +39,11 @@ const standalone: CheramiConfig = {
   },
 };
 const assets = { fetch: async () => new Response("home") };
-const clients: Client[] = [];
 const setting = { BOARD_OIDC_SECRET: secret };
 
 async function storage(migrated = true) {
-  const sql = createClient({ url: ":memory:" });
-  clients.push(sql);
-  if (migrated) await migrate(libsqlTarget(sql), "src/worker/d1/migrations");
-  return { database: libsqlDatabase(sql), sql, assets, env: setting };
+  const { client, db } = migrated ? await migratedLibsql() : emptyLibsql();
+  return { database: db, sql: client, assets, env: setting };
 }
 
 const destination = (res: Response) => new URL(res.headers.get("location")!);
@@ -102,10 +97,7 @@ beforeEach(async () => {
     return provider.fetch(new Request(target, options));
   });
 });
-afterEach(() => {
-  vi.unstubAllGlobals();
-  clients.splice(0).forEach((sql) => sql.close());
-});
+afterEach(() => vi.unstubAllGlobals());
 
 describe("OIDC web sign-in", () => {
   it("uses a path-qualified callback; fails closed on eligibility and cancellation, then admits the right app viewer", async () => {

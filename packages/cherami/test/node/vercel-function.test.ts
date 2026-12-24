@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { createClient, type Client } from "@libsql/client";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import demo from "../../../../examples/demo-host/cherami.config";
-import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import { mintHandoffToken } from "../../src/host";
 import { createFunction } from "../../src/vercel";
 import type { Database } from "../../src/worker/database";
-import { libsqlDatabase } from "../../src/worker/libsql";
 import { sha256 } from "../../src/worker/session";
+import { clientFolder, emptyLibsql, migratedLibsql } from "./shared";
 
 // The demo board has images on; these tests turn them off, with no storage (image-storage.test.ts has them).
 const example = { ...demo, images: false };
@@ -21,34 +16,19 @@ const ORIGIN = example.origin!;
 const SECRET = "lantern-test-secret-0123456789-abcdefghij";
 process.env.CHERAMI_SECRET = SECRET;
 // A stand-in for the package's prebuilt UI (dist/client), which the function brands.
-const client = mkdtempSync(join(tmpdir(), "cherami-vercel-"));
-mkdirSync(join(client, "assets"));
-writeFileSync(
-  join(client, "index.html"),
-  "<!doctype html>\n<html>\n  <head>\n    <title>Feedback</title>\n  </head>\n</html>\n",
-);
-writeFileSync(join(client, "assets/index-abc.js"), "console.log(1)");
+const client = clientFolder();
 
 // Vercel's runtime gives @vercel/functions its request context through this global.
 const CONTEXT = Symbol.for("@vercel/request-context");
 const vercel = globalThis as Record<symbol, unknown>;
-let libsql: Client;
 
 afterEach(() => {
   delete vercel[CONTEXT];
-  libsql?.close();
   vi.restoreAllMocks();
 });
 afterAll(() => {
   delete process.env.CHERAMI_SECRET;
-  rmSync(client, { recursive: true, force: true });
 });
-
-async function migrated() {
-  libsql = createClient({ url: ":memory:" });
-  await migrate(libsqlTarget(libsql), "src/worker/d1/migrations");
-  return libsqlDatabase(libsql);
-}
 
 // A Vercel deployment URL: the function answers as the configured origin whatever the host.
 const initialize = (headers: Record<string, string> = {}) =>
@@ -65,7 +45,7 @@ const initialize = (headers: Record<string, string> = {}) =>
 
 describe("cherami/vercel", () => {
   it("serves the board's page from the prebuilt UI, and its redirects", async () => {
-    const board = createFunction({ config: example, database: await migrated(), client });
+    const board = createFunction({ config: example, database: (await migratedLibsql()).db, client });
     const page = await board.fetch(
       new Request("https://cherami-abc123.vercel.app/posts/1", { headers: { accept: "text/html" } }),
     );
@@ -77,7 +57,7 @@ describe("cherami/vercel", () => {
   });
 
   it("answers as the configured origin on any deployment URL", async () => {
-    const board = createFunction({ config: example, database: await migrated(), client });
+    const board = createFunction({ config: example, database: (await migratedLibsql()).db, client });
     const post = (origin: string) =>
       board.fetch(
         new Request("https://cherami-abc123.vercel.app/api/posts", {
@@ -95,7 +75,7 @@ describe("cherami/vercel", () => {
 
   it("limits by the client address in Vercel's forwarded header", async () => {
     const keys: string[] = [];
-    const db = await migrated();
+    const { db } = await migratedLibsql();
     const counting: Database = {
       ...db,
       countRequest: (key, ...rest) => (keys.push(key), db.countRequest(key, ...rest)),
@@ -109,7 +89,7 @@ describe("cherami/vercel", () => {
     const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
     vercel[CONTEXT] = { get: () => ({ waitUntil }) };
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const db = await migrated();
+    const { db } = await migratedLibsql();
     const pruneExpired = vi.fn<Database["pruneExpired"]>(async () => Promise.reject(new Error("disk full")));
     const board = createFunction({ config: example, database: { ...db, pruneExpired }, client });
     expect((await board.fetch(initialize())).status).toBe(200);
@@ -120,7 +100,7 @@ describe("cherami/vercel", () => {
   });
 
   it("refuses a short secret when it's made, and takes one in place of the environment's", async () => {
-    const database = await migrated();
+    const database = (await migratedLibsql()).db;
     expect(() => createFunction({ config: example, database, client, secret: "short" })).toThrow(
       "cherami: CHERAMI_SECRET is 5 bytes; it needs at least 32.",
     );
@@ -148,8 +128,8 @@ describe("cherami/vercel", () => {
   });
 
   it("applies no migrations when it starts or answers", async () => {
-    libsql = createClient({ url: ":memory:" });
-    const board = createFunction({ config: example, database: libsqlDatabase(libsql), client });
+    const { client: libsql, db } = emptyLibsql();
+    const board = createFunction({ config: example, database: db, client });
     await board.fetch(new Request("https://cherami-abc123.vercel.app/", { headers: { accept: "text/html" } }));
     const rows = await libsql.execute("SELECT name FROM sqlite_master WHERE type = 'table'");
     expect(rows.rows).toEqual([]);
