@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { publicConfig, resolveConfig } from "../../src/config/resolve";
@@ -38,14 +38,21 @@ const post = {
 };
 const counts = { all: 1, open: 1, planned: 0, in_progress: 0, done: 0, declined: 0 };
 
+const refused = { status: 401, body: { error: "sign_in_required" } };
+/** What reads answer once set: the session ended, or something else is wrong. */
+let failing: { status: number; body: unknown } | null;
+
 beforeEach(() => {
   sessionStorage.clear();
+  failing = null;
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
-    // Every write finds the session ended.
-    if (init.method && init.method !== "GET") return Response.json({ error: "sign_in_required" }, { status: 401 });
     const { pathname } = new URL(url, location.origin);
-    if (pathname.endsWith("/timeline")) return Response.json({ entries: [], nextCursor: null, count: 0 });
-    if (pathname === "/api/posts") return Response.json({ posts: [post], counts, nextCursor: null });
+    if (pathname === "/api/session" && init.method === "DELETE") return Response.json({ viewer: null });
+    // Every other write finds the session ended.
+    const failure = init.method && init.method !== "GET" ? refused : failing;
+    if (failure) return Response.json(failure.body, { status: failure.status });
+    if (pathname.endsWith("/timeline")) return Response.json({ entries: [], nextCursor: "more", count: 0 });
+    if (pathname === "/api/posts") return Response.json({ posts: [post], counts, nextCursor: "more" });
     return Response.json({ post });
   });
 });
@@ -57,6 +64,7 @@ function load(path: string, viewer = jamie) {
   render(<App config={config} viewer={viewer} />);
 }
 const signInPage = () => screen.findByText("Sign in to open this board.");
+const openNewPost = async () => userEvent.click(await screen.findByRole("button", { name: "New post" }));
 const commentBox = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Add a comment" });
 
 describe("text in a form when an OpenID Connect session ends", () => {
@@ -78,20 +86,78 @@ describe("text in a form when an OpenID Connect session ends", () => {
     await userEvent.click(screen.getAllByRole("button", { name: /^Vote for/ })[0]!);
     await signInPage();
 
-    load("/posts/1", { displayName: "Rowan Vale", admin: false });
+    const rowan = { displayName: "Rowan Vale", admin: false };
+    load("/", rowan);
+    await openNewPost();
+    expect(sessionStorage).toHaveLength(0);
+    load("/posts/1", rowan);
     expect((await commentBox()).value).toBe("");
   });
 
   it("is back in the New post form", async () => {
     load("/");
-    const open = async () => userEvent.click(await screen.findByRole("button", { name: "New post" }));
-    await open();
+    await openNewPost();
     await userEvent.type(await screen.findByRole("textbox", { name: "Title" }), "Open on Sundays");
     await userEvent.click(screen.getByRole("button", { name: "Post" }));
     await signInPage();
 
     load("/");
-    await open();
+    await openNewPost();
     expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Title" })).value).toBe("Open on Sundays");
+  });
+
+  it("is back in the New post form when the list behind it found the session ended", async () => {
+    load("/");
+    await openNewPost();
+    await userEvent.type(await screen.findByRole("textbox", { name: "Title" }), "Open on Sundays");
+    failing = refused;
+    act(() => {
+      history.pushState(null, "", "/?sort=new");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await signInPage();
+
+    failing = null;
+    load("/?sort=new");
+    await openNewPost();
+    expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Title" })).value).toBe("Open on Sundays");
+  });
+
+  it("is gone after signing out", async () => {
+    load("/posts/1");
+    await userEvent.type(await commentBox(), "Six weeks, please");
+    await userEvent.click(screen.getByRole("button", { name: "Account: Jamie Lin" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    await signInPage();
+    expect(sessionStorage).toHaveLength(0);
+    expect(screen.queryByText("Please sign in again")).toBeNull();
+  });
+});
+
+describe("a load refused because an OpenID Connect session ended", () => {
+  it.each([
+    ["the list", "/", "Show more"],
+    ["the comments", "/posts/1", "Show more"],
+  ])("shows the sign-in page, not a load error: more of %s", async (_what, path, name) => {
+    load(path);
+    const more = await screen.findByRole("button", { name: new RegExp(name) });
+    failing = refused;
+    await userEvent.click(more);
+    await signInPage();
+    expect(screen.queryByText(/Couldn’t load/)).toBeNull();
+  });
+
+  it.each(["/", "/?q=loans", "/posts/1"])("shows the sign-in page on opening %s", async (path) => {
+    failing = refused;
+    load(path);
+    await signInPage();
+    expect(screen.queryByText(/Couldn’t load/)).toBeNull();
+  });
+
+  it("still says it couldn't load for any other answer", async () => {
+    failing = { status: 503, body: { error: "board_storage_unavailable" } };
+    load("/");
+    expect(await screen.findByText(/Couldn’t load/)).toBeTruthy();
+    expect(screen.queryByText("Sign in to open this board.")).toBeNull();
   });
 });

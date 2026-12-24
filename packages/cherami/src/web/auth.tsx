@@ -7,6 +7,7 @@ import {
   exchangeLaunch,
   exchangeToken,
   fetchViewer,
+  onSignInRequired,
   signOut as requestSignOut,
   vote,
   type DraftPickup,
@@ -20,6 +21,7 @@ import { useConfig } from "./config-context";
 import { fill, fillName } from "./format";
 import { parseRoute } from "./router";
 import { currentDraftScope, useDraftSession, type ActiveDraft } from "./draft-session";
+import { forgetUnsent, keepUnsent } from "./unsent";
 
 /** What a visitor was doing when they were sent to sign in; finished when they come back. */
 type Intent = { vote: number };
@@ -136,10 +138,8 @@ interface Auth {
   notePostOrVote: () => void;
   /** The board moved to another page. */
   notePageView: () => void;
-  /** A write answered 401: the session ended. */
+  /** A write, or a read on an OpenID Connect board, answered 401: the session ended. */
   sessionEnded: () => void;
-  /** True once the session ended on an OpenID Connect board: forms then keep their text (`useUnsent`). */
-  keepsUnsent: () => boolean;
   /**
    * An admin action answered 403: the viewer isn't an admin any more (for example, they were
    * removed from the config). Admin controls go away and a notice says why.
@@ -327,8 +327,6 @@ export function AuthProvider(props: {
     setBanner(next);
   }, []);
   const focusSignIn = useRef(false);
-  const keepUnsent = useRef(false);
-  const keepsUnsent = useCallback(() => keepUnsent.current, []);
   const [prompt, setPrompt] = useState<{ reason: "vote" | "post"; intent?: Intent } | null>(null);
   const [toastState, setToast] = useState<{ text: string; id: number; action: ToastAction | null } | null>(null);
   const pendingAttempt = useRef<Attempt | null>(null);
@@ -525,6 +523,9 @@ export function AuthProvider(props: {
             toast("Couldn’t sign out of this board. Try again.");
             return;
           }
+          // Also undoes what a read refused during the sign-out did.
+          forgetUnsent();
+          setNotice(null);
         } else if (config.appDetails) {
           invalidatePrivate();
           exchangeId.current += 1;
@@ -561,9 +562,8 @@ export function AuthProvider(props: {
       notePageView: () => {
         if (banner?.acted) changeBanner(null);
       },
-      keepsUnsent,
       sessionEnded: () => {
-        keepUnsent.current = config.signIn?.method === "oidc";
+        if (config.signIn?.method === "oidc") keepUnsent();
         if (config.appDetails) invalidatePrivate();
         changeBanner(null);
         setViewer(null);
@@ -594,7 +594,6 @@ export function AuthProvider(props: {
       notice,
       exchange,
       startSignIn,
-      keepsUnsent,
       labels,
       toast,
       announce,
@@ -602,6 +601,13 @@ export function AuthProvider(props: {
       changeBanner,
     ],
   );
+
+  const { sessionEnded } = auth;
+  useEffect(() => {
+    if (config.signIn?.method !== "oidc") return;
+    onSignInRequired(() => viewer && sessionEnded());
+    return () => onSignInRequired(null);
+  }, [config.signIn?.method, viewer, sessionEnded]);
 
   return (
     <AuthContext.Provider value={auth}>

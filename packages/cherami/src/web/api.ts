@@ -20,9 +20,23 @@ export type {
 
 export class NotFoundError extends Error {}
 
+let signInRequired: (() => void) | null = null;
+/** On an OpenID Connect board, what runs when a read is refused because the session ended. */
+export function onSignInRequired(run: (() => void) | null) {
+  signInRequired = run;
+}
+
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(onBoard(url), { signal: signal ?? null, headers: { accept: "application/json" } });
   if (response.status === 404) throw new NotFoundError(url);
+  if (response.status === 401 && signInRequired) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    if (body?.error === "sign_in_required" && !signal?.aborted) {
+      signInRequired();
+      // The sign-in page replaces whatever asked, so it gets no answer, and shows no load error.
+      return new Promise(() => {});
+    }
+  }
   if (!response.ok) throw new Error(`${url} answered ${response.status}`);
   return (await response.json()) as T;
 }
