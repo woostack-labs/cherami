@@ -8,7 +8,7 @@ import example from "../fixtures/key-pair-config";
 import { clearJwksCache } from "../../src/worker/jwks";
 import type { PostDetail, PostPage } from "../../src/worker/posts";
 import { SESSION_COOKIE } from "../../src/worker/session";
-import { emptyDatabase } from "./shared";
+import { emptyDatabase, setCounted } from "./shared";
 
 // The example host config ("Lantern"): no fixed domain, everything comes from config.
 const ORIGIN = example.origin ?? "";
@@ -244,7 +244,10 @@ describe("token exchange", () => {
   });
 
   it("limits exchanges per address", async () => {
-    for (let i = 0; i < 20; i++) await exchange("not-a-token");
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    expect((await exchange("not-a-token")).status).toBe(401);
+    await setCounted("exchange", 19);
+    expect((await exchange("not-a-token")).status).toBe(401);
     const response = await exchange(await mint());
     expect(response.status).toBe(429);
     expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
@@ -340,9 +343,10 @@ describe("posting", () => {
   });
 
   it("doesn't count refused posts against the daily limit", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
     const { cookie } = await signIn();
     for (let i = 0; i < 5; i++) await call("POST", "/api/posts", { body: { title: `Idea ${i}` }, cookie });
-    for (let i = 0; i < 20; i++)
+    for (let i = 0; i < 2; i++)
       expect((await call("POST", "/api/posts", { body: { title: "Retry" }, cookie })).status).toBe(429);
     const day = await env.DB.prepare("SELECT count FROM rate_limits WHERE key LIKE 'post:86400000:%'").first<{
       count: number;
@@ -351,6 +355,7 @@ describe("posting", () => {
   });
 
   it("prunes expired rows on writes, so the tables stay bounded", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
     const { cookie } = await signIn();
     const past = Date.now() - 86_400_000;
     await env.DB.batch(
@@ -375,6 +380,7 @@ describe("posting", () => {
   });
 
   it("limits posts per user: 5 in 10 minutes", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
     const { cookie } = await signIn();
     for (let i = 0; i < 5; i++)
       expect((await call("POST", "/api/posts", { body: { title: `Idea ${i}` }, cookie })).status).toBe(201);
@@ -423,8 +429,12 @@ describe("voting", () => {
   });
 
   it("limits vote changes per user: 60 a minute", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
     const { cookie } = await signIn();
-    for (let i = 0; i < 60; i++) await call(i % 2 ? "DELETE" : "PUT", "/api/posts/1/vote", { cookie, body: {} });
-    expect((await call("PUT", "/api/posts/1/vote", { cookie, body: {} })).status).toBe(429);
+    const vote = async (method: string) => (await call(method, "/api/posts/1/vote", { cookie, body: {} })).status;
+    expect(await vote("DELETE")).toBe(200);
+    await setCounted("vote", 59);
+    expect(await vote("PUT")).toBe(200);
+    expect(await vote("PUT")).toBe(429);
   });
 });

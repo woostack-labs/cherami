@@ -445,7 +445,8 @@ describe("cherami/node", () => {
     const plainMs = performance.now() - started;
     await board!.close();
 
-    const { url: hook, received } = await listen(() => {});
+    const held: ServerResponse[] = [];
+    const { url: hook, received } = await listen((_, response) => void held.push(response));
     const url = await startBoard(hooked(hook));
     const cookie = await signIn(url);
     started = performance.now();
@@ -455,6 +456,8 @@ describe("cherami/node", () => {
     expect(ms).toBeLessThan(plainMs + 500);
     // The receiver has the event and still hasn't answered.
     await vi.waitFor(() => expect(received).toHaveLength(1));
+    // Answered now, or its retries would log a failure during a later test.
+    await once(held[0]!.end(), "finish");
   });
 });
 

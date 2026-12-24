@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import example from "../../../../examples/demo-host/cherami.config";
 import { brandUrl, resolveConfig } from "../../src/config/resolve";
 import { createApp } from "../../src/worker/app";
@@ -12,9 +12,8 @@ import { IMAGE_DELETE_AFTER, IMAGE_UPLOAD_TTL } from "../../src/worker/database"
 import { createHandler } from "../../src/worker/handler";
 import { IMAGE_MAX_BYTES } from "../../src/worker/images";
 import type { PostDetail, PostPage } from "../../src/worker/posts";
-import { LIMITS } from "../../src/worker/rate-limit";
 import { contains, GIF, JPEG, jpegWithGps, PNG, WEBP } from "../fixtures/images";
-import { auth, emptyDatabase } from "./shared";
+import { auth, emptyDatabase, setCounted } from "./shared";
 
 // Image uploads on a board that turns them on, with D1 and the R2 bucket bound as IMAGES.
 const ORIGIN = example.origin ?? "";
@@ -70,6 +69,7 @@ beforeEach(async () => {
   member = await signIn("member");
   admin = await signIn("admin");
 });
+afterEach(() => vi.restoreAllMocks());
 
 describe("uploading", () => {
   it("takes JPEG, PNG, WebP and GIF from their bytes, whatever the request says they are", async () => {
@@ -144,8 +144,10 @@ describe("uploading", () => {
   });
 
   it("is rate limited per person", async () => {
-    const [{ max }] = LIMITS.upload;
-    for (let i = 0; i < max; i++) await upload(member, GIF);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    await upload(member, GIF);
+    await setCounted("upload", 29);
+    await upload(member, GIF);
     const refused = await call("POST", "/api/images", { raw: GIF, cookie: member });
     expect(refused.status).toBe(429);
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);

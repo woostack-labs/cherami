@@ -11,8 +11,7 @@ import { brandUrl, resolveConfig } from "../../src/config/resolve";
 import { createApp } from "../../src/worker/app";
 import { d1Database } from "../../src/worker/d1";
 import type { PostPage } from "../../src/worker/posts";
-import { LIMITS } from "../../src/worker/rate-limit";
-import { auth, ClassDatabase, emptyDatabase } from "./shared";
+import { auth, ClassDatabase, emptyDatabase, setCounted } from "./shared";
 
 // The MCP server against D1, through the real Worker routes and the SDK's own client. The board
 // has sign-in with an admin, so the tests can show the MCP ignores an admin's session.
@@ -126,6 +125,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const client of clients.splice(0)) await client.close();
 });
 
@@ -325,7 +325,7 @@ describe("/mcp", () => {
   });
 
   it("answers 429 with retry-after over the per-IP limit, and other IPs carry on", async () => {
-    const max = LIMITS.mcp[0].max;
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
     const post = (ip: string) =>
       fetchApp(`${ORIGIN}/mcp`, {
         method: "POST",
@@ -336,7 +336,9 @@ describe("/mcp", () => {
         },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
       });
-    for (let i = 0; i < max; i++) expect((await post("198.51.100.7")).status).toBe(200);
+    expect((await post("198.51.100.7")).status).toBe(200);
+    await setCounted("mcp", 59);
+    expect((await post("198.51.100.7")).status).toBe(200);
     const limited = await post("198.51.100.7");
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);

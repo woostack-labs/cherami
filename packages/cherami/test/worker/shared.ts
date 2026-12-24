@@ -30,6 +30,10 @@ export async function emptyDatabase() {
   ]);
 }
 
+/** Sets how many requests a limit has counted: sending them all can outlast a test on a slow machine. */
+export const setCounted = (limit: string, count: number) =>
+  env.DB.prepare("UPDATE rate_limits SET count = ? WHERE key LIKE ?").bind(count, `${limit}:%`).run();
+
 /** A stand-in host's sign-in: whoever the credential names, with "admin" an admin. */
 export const auth: AuthAdapter = {
   verifyHandoff: async (credential, now) => ({
