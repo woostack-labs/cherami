@@ -188,6 +188,12 @@ describe("cherami check on an OpenID Connect board", () => {
       "id_token_signing_alg_values_supported lists no public-key algorithm",
     ],
     [
+      "ID tokens signed only with ML-DSA, which Workers can't verify",
+      { metadata: { id_token_signing_alg_values_supported: ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"] } },
+      providerUnsupported,
+      "id_token_signing_alg_values_supported lists no public-key algorithm",
+    ],
+    [
       "no confidential clients",
       { metadata: { token_endpoint_auth_methods_supported: ["none"] } },
       providerUnsupported,

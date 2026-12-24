@@ -21,8 +21,8 @@ type Failure = [problem: Problem, detail: string];
 /** As long as the board waits for the provider. */
 const TIMEOUT = 8_000;
 /** The public-key algorithms the board's OpenID client verifies ID tokens with, and the key and curve each needs. */
-const ALGORITHM = /^(RS|PS|ES)(256|384|512)$|^Ed(DSA|25519)$|^ML-DSA-(44|65|87)$/;
-const KEY_TYPE: Record<string, string> = { RS: "RSA", PS: "RSA", ES: "EC", Ed: "OKP", ML: "AKP" };
+const ALGORITHM = /^(RS|PS|ES)(256|384|512)$|^Ed(DSA|25519)$/;
+const KEY_TYPE: Record<string, string> = { RS: "RSA", PS: "RSA", ES: "EC", Ed: "OKP" };
 const CURVE: Record<string, string> = {
   ES256: "P-256",
   ES384: "P-384",
@@ -145,9 +145,9 @@ async function verifies({ ext: _ext, key_ops, use, ...key }: Record<string, unkn
     PS: { name: "RSA-PSS", hash },
     ES: { name: "ECDSA", namedCurve: CURVE[alg]! },
     Ed: "Ed25519",
-  }[alg.slice(0, 2)];
+  }[alg.slice(0, 2)]!;
   try {
-    const imported = await crypto.subtle.importKey("jwk", key, algorithm ?? alg, true, ["verify"]);
+    const imported = await crypto.subtle.importKey("jwk", key, algorithm, true, ["verify"]);
     return !((imported.algorithm as RsaKeyAlgorithm).modulusLength < 2048);
   } catch {
     return false;
