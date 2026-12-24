@@ -6,71 +6,21 @@ import example from "../../../../examples/demo-host/cherami.config";
 import { brandUrl, resolveConfig } from "../../src/config/resolve";
 import { createApp } from "../../src/worker/app";
 import type { AuthAdapter } from "../../src/worker/auth";
-import type { CommentRecords, Database, ImageRecords } from "../../src/worker/database";
+import type { Database } from "../../src/worker/database";
 import { d1Database } from "../../src/worker/d1";
 import type { FileStorage } from "../../src/worker/storage";
+import { ClassDatabase, emptyDatabase } from "./shared";
 
 const ORIGIN = example.origin ?? "";
 const call = (app: ReturnType<typeof createApp>, method: string, path: string, init: RequestInit = {}) =>
   app.fetch(new Request(`${ORIGIN}${path}`, { method, ...init, headers: { origin: ORIGIN, ...init.headers } }), env);
 
-beforeEach(async () => {
-  await env.DB.batch(
-    ["moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
-      env.DB.prepare(`DELETE FROM ${t}`),
-    ),
-  );
-});
+beforeEach(emptyDatabase);
 
-/** A database adapter written as a class, so its methods are on its prototype, not own properties. */
-class ClassDatabase implements Database {
-  readonly images?: ImageRecords;
-  readonly comments?: CommentRecords;
-
-  constructor(private readonly inner: Database) {
-    if (inner.images) this.images = inner.images;
-    if (inner.comments) this.comments = inner.comments;
-  }
-
-  listPosts(...args: Parameters<Database["listPosts"]>) {
-    return this.inner.listPosts(...args);
-  }
-  getPost(...args: Parameters<Database["getPost"]>) {
-    return this.inner.getPost(...args);
-  }
-  moderatePost(...args: Parameters<Database["moderatePost"]>) {
-    return this.inner.moderatePost(...args);
-  }
-  upsertUser(...args: Parameters<Database["upsertUser"]>) {
-    return this.inner.upsertUser(...args);
-  }
-  createPost(...args: Parameters<Database["createPost"]>) {
-    return this.inner.createPost(...args);
-  }
-  setVote(...args: Parameters<Database["setVote"]>) {
-    return this.inner.setVote(...args);
-  }
-  useHandoff(...args: Parameters<Database["useHandoff"]>) {
-    return this.inner.useHandoff(...args);
-  }
-  createSession(...args: Parameters<Database["createSession"]>) {
-    return this.inner.createSession(...args);
-  }
-  findSession(...args: Parameters<Database["findSession"]>) {
-    return this.inner.findSession(...args);
-  }
-  extendSession(...args: Parameters<Database["extendSession"]>) {
-    return this.inner.extendSession(...args);
-  }
-  deleteSession(...args: Parameters<Database["deleteSession"]>) {
-    return this.inner.deleteSession(...args);
-  }
-  countRequest(...args: Parameters<Database["countRequest"]>) {
-    return this.inner.countRequest(...args);
-  }
-  pruneExpired(...args: Parameters<Database["pruneExpired"]>) {
-    return this.inner.pruneExpired(...args);
-  }
+/** A class adapter with its images and comments as own properties. */
+class OwnRecordsDatabase extends ClassDatabase {
+  readonly images = this.inner.images!;
+  readonly comments = this.inner.comments!;
 }
 
 /** A class adapter whose inner database is a native #private field, with images and comments as prototype getters. */
@@ -168,7 +118,7 @@ describe("adapters passed through loadBoard", () => {
       delete: async () => {},
     };
     const app = createApp(
-      { database: () => new ClassDatabase(d1Database(env.DB)), storage: () => storage, auth: () => null },
+      { database: () => new OwnRecordsDatabase(d1Database(env.DB)), storage: () => storage, auth: () => null },
       resolveConfig({ ...example, images: true, comments: false }, brandUrl),
     );
     // The health check reads a session through the adapter, a prototype method here.

@@ -8,6 +8,7 @@ import example from "../fixtures/key-pair-config";
 import { clearJwksCache } from "../../src/worker/jwks";
 import type { PostDetail, PostPage } from "../../src/worker/posts";
 import { SESSION_COOKIE } from "../../src/worker/session";
+import { emptyDatabase } from "./shared";
 
 // The example host config ("Lantern"): no fixed domain, everything comes from config.
 const ORIGIN = example.origin ?? "";
@@ -45,11 +46,7 @@ beforeEach(async () => {
     if (jwksStatus !== 200) return new Response("unavailable", { status: jwksStatus });
     return Response.json({ keys: published }, { headers: { "cache-control": "max-age=600" } });
   });
-  await env.DB.batch(
-    ["moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
-      env.DB.prepare(`DELETE FROM ${t}`),
-    ),
-  );
+  await emptyDatabase();
   await env.DB.prepare("INSERT INTO users (id, host_user_id, display_name) VALUES (1, 'author', 'Author'); ").run();
   await env.DB.prepare(
     "INSERT INTO posts (id, title, details, status, hidden, author_id) VALUES (1, 'Visible', '', 'open', 0, 1), (2, 'Hidden', '', 'open', 1, 1)",

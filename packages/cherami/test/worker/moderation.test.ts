@@ -4,22 +4,12 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import example from "../../../../examples/demo-host/cherami.config";
 import { createApp } from "../../src/worker/app";
-import type { AuthAdapter } from "../../src/worker/auth";
 import type { PostDetail, PostPage } from "../../src/worker/posts";
+import { auth, emptyDatabase } from "./shared";
 
 // Admin comes from the auth adapter's isAdmin, the same check sign-in uses. This stand-in host
 // signs in whoever its credential names and makes "admin" an admin.
 const ORIGIN = example.origin ?? "";
-let n = 0;
-const auth: AuthAdapter = {
-  verifyHandoff: async (credential, now) => ({
-    user: { hostUserId: credential, displayName: credential === "admin" ? "Rae T." : "Maya R." },
-    tokenId: `t-${++n}`,
-    expiresAt: now + 60_000,
-    state: "s",
-  }),
-  isAdmin: (user) => user.hostUserId === "admin",
-};
 const app = createApp({ auth: () => auth });
 
 function call(method: string, path: string, options: { body?: unknown; cookie?: string; origin?: string } = {}) {
@@ -46,11 +36,7 @@ let admin: string;
 let member: string;
 
 beforeEach(async () => {
-  await env.DB.batch(
-    ["moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
-      env.DB.prepare(`DELETE FROM ${t}`),
-    ),
-  );
+  await emptyDatabase();
   await env.DB.prepare("INSERT INTO users (id, host_user_id, display_name) VALUES (1, 'author', 'Author')").run();
   await env.DB.batch([
     env.DB.prepare(

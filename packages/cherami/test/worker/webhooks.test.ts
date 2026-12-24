@@ -7,25 +7,15 @@ import { brandUrl, resolveConfig } from "../../src/config/resolve";
 import type { CheramiConfig, WebhookConfig } from "../../src/config/types";
 import { createFeedbackDraftLaunch, verifyWebhook, type WebhookPayload } from "../../src/host";
 import { createApp } from "../../src/worker/app";
-import type { AuthAdapter } from "../../src/worker/auth";
 import { IMAGE_DELETE_AFTER } from "../../src/worker/database";
 import type { PostDetail } from "../../src/worker/posts";
 import { PNG } from "../fixtures/images";
+import { auth, emptyDatabase } from "./shared";
 
 // Webhooks on the Worker entry: the board's own routes, D1 and R2, with a stand-in receiver in
 // place of `fetch`. The stand-in host signs in whoever its credential names and makes "admin" an admin.
 const ORIGIN = example.origin ?? "";
 const SECRET = `whsec_${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))}`;
-let n = 0;
-const auth: AuthAdapter = {
-  verifyHandoff: async (credential, now) => ({
-    user: { hostUserId: credential, displayName: credential === "admin" ? "Rae T." : "Maya R." },
-    tokenId: `t-${++n}`,
-    expiresAt: now + 60_000,
-    state: "s",
-  }),
-  isAdmin: (user) => user.hostUserId === "admin",
-};
 
 const RECEIVER = "https://hooks.example.com/cherami";
 const board = (webhooks?: WebhookConfig[], config: Partial<CheramiConfig> = {}) =>
@@ -82,19 +72,7 @@ beforeEach(async () => {
     }
     return new Response("ok", { status: answer });
   });
-  await env.DB.batch(
-    [
-      "comments",
-      "post_images",
-      "moderation_events",
-      "votes",
-      "posts",
-      "sessions",
-      "handoff_tokens",
-      "rate_limits",
-      "users",
-    ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
-  );
+  await emptyDatabase();
 });
 afterEach(() => {
   release();

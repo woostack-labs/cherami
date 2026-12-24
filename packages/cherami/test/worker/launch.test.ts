@@ -10,6 +10,7 @@ import { createLaunchUrl, LAUNCH_TOKEN_TYPE, mintHandoffToken, type HostUser } f
 import { createWorker } from "../../src/worker/factory";
 import { clearJwksCache } from "../../src/worker/jwks";
 import keyPair from "../fixtures/key-pair-config";
+import { emptyDatabase } from "./shared";
 
 // Launch links (#51): an app's server mints a launch token with createLaunchUrl, and the board
 // exchanges it for a session at POST /api/session/launch. A launch token is its own kind (its `typ`
@@ -27,11 +28,7 @@ let warnings: string[];
 beforeEach(async () => {
   warnings = [];
   vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => void warnings.push(args.join(" ")));
-  await env.DB.batch(
-    ["moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
-      env.DB.prepare(`DELETE FROM ${t}`),
-    ),
-  );
+  await emptyDatabase();
 });
 afterEach(() => vi.restoreAllMocks());
 

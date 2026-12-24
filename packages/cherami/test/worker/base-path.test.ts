@@ -6,6 +6,7 @@ import example from "../../../../examples/demo-host/cherami.config";
 import type { CheramiConfig } from "../../src/config/types";
 import { mintHandoffToken, signInHandler } from "../../src/host";
 import { createWorker } from "../../src/worker/factory";
+import { emptyDatabase } from "./shared";
 
 // The example board, Lantern, served under a path of an existing domain on Workers, the way a zone
 // route (example.test/feedback*) sends it requests: at their full public path. Only the location
@@ -75,11 +76,7 @@ const api = (cookie: string, method: string, path: string, body?: unknown) =>
 
 beforeEach(async () => {
   assetPaths.length = 0;
-  await env.DB.batch(
-    ["moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
-      env.DB.prepare(`DELETE FROM ${t}`),
-    ),
-  );
+  await emptyDatabase();
 });
 
 describe("a board under a path", () => {

@@ -3,10 +3,11 @@
 import { env } from "cloudflare:test";
 import { d1Database } from "../../src/worker/d1";
 import { r2Storage } from "../../src/worker/storage";
-import { eraseRoutes, TABLES } from "./erase-routes";
+import { eraseRoutes } from "./erase-routes";
+import { emptyDatabase } from "./shared";
 
 eraseRoutes("D1 and R2", async () => {
-  await env.DB.batch(TABLES.map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
+  await emptyDatabase();
   return {
     db: d1Database(env.DB),
     storage: r2Storage(env.IMAGES),

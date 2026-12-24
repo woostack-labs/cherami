@@ -13,6 +13,7 @@ import { createWorker } from "../../src/worker/factory";
 import { jwtAuth, verifyHandoff } from "../../src/worker/handoff";
 import { clearJwksCache } from "../../src/worker/jwks";
 import keyPair from "../fixtures/key-pair-config";
+import { emptyDatabase } from "./shared";
 
 // Sign-in with the secret the board shares with the app (HS256), on Workers: the example host,
 // Lantern, as `cherami init` sets it up. The board reads CHERAMI_SECRET from its env like DB.
@@ -36,11 +37,7 @@ beforeEach(async () => {
   vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => void warnings.push(args.join(" ")));
   logged = [];
   vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(" ")));
-  await env.DB.batch(
-    ["moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
-      env.DB.prepare(`DELETE FROM ${t}`),
-    ),
-  );
+  await emptyDatabase();
 });
 afterEach(() => vi.restoreAllMocks());
 
