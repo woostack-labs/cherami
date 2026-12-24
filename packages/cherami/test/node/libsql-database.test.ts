@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import { createClient, type Client } from "@libsql/client";
+import { libsqlDatabase as previousDatabase } from "cherami-previous";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,7 @@ import { libsqlDatabase } from "../../src/worker/libsql";
 import { appDetailsContract } from "../worker/app-details-contract";
 import { databaseContract } from "../worker/database-contract";
 import { oidcStorageContract } from "../worker/oidc-storage-contract";
+import { rollbackContract } from "../worker/rollback-contract";
 
 // The libSQL adapter runs the D1 adapter's SQL on the same migrations, applied by cherami migrate.
 const MIGRATIONS = "src/worker/d1/migrations";
@@ -25,6 +27,7 @@ async function fresh(url: string) {
   const opened = client;
   return {
     db: libsqlDatabase(opened),
+    previous: previousDatabase(opened),
     deletePost: async (id: number) => {
       await opened.execute({ sql: "DELETE FROM posts WHERE id = ?", args: [id] });
     },
@@ -45,6 +48,7 @@ databaseContract("libSQL on a file", () => fresh(`file:${join(dir, `board-${n++}
 appDetailsContract("libSQL in memory", () => fresh(":memory:"));
 appDetailsContract("libSQL on a file", () => fresh(`file:${join(dir, `board-${n++}.db`)}`));
 oidcStorageContract(() => fresh(`file:${join(dir, `board-${n++}.db`)}`));
+rollbackContract("libSQL", () => fresh(":memory:"));
 
 it("keeps old schemas and custom adapters usable off, but refuses activation without capability or schema", async () => {
   client = createClient({ url: ":memory:" });

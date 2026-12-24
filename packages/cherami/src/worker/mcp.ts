@@ -5,6 +5,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { SORTS, STATUSES } from "../config/types";
+import { readAtMost } from "./app-request";
 import type { Board } from "./board";
 import { InvalidCursor } from "./database";
 import { can, type Viewer } from "./identity";
@@ -178,11 +179,11 @@ export async function handleMcp(request: Request, board: Board, boardUrl: string
   if (!can(VIEWER, "read")) return rpcError(403, -32000, "This board can't be read.");
   // No server-sent streams and no sessions: each POST carries one message and gets its answer.
   if (request.method !== "POST") return rpcError(405, -32000, "Method not allowed.", { allow: "POST" });
-  const text = await request.text();
-  if (text.length > MAX_BODY) return rpcError(413, -32000, "Request too large.");
+  const bytes = await readAtMost(request, MAX_BODY);
+  if (!bytes) return rpcError(413, -32000, "Request too large.");
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    body = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return rpcError(400, -32700, "Parse error: invalid JSON.");
   }

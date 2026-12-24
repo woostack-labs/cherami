@@ -246,6 +246,36 @@ describe("OIDC web sign-in", () => {
     expect(provider.exchanges()).toBe(before);
   });
 
+  it("logs one line with the step and error code when the provider is down", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const board = createHandler(app, await storage());
+      vi.stubGlobal("fetch", async () => {
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error(`connect with ${secret}`), { code: "ECONNREFUSED" }),
+        });
+      });
+      expect(signInResult(await send(board, `${appUrl}/api/auth/start`))).toBe("unavailable");
+      expect(log.mock.calls).toEqual([["cherami: sign-in unavailable (discovery: ECONNREFUSED)"]]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("logs one line with the step and error code, no code, token or secret, when the client secret is wrong", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const board = createHandler(app, { ...(await storage()), env: { BOARD_OIDC_SECRET: "wrong-fixture-secret" } });
+      const attempt = await start(board, appUrl);
+      const callback = provider.authorize(attempt.provider, "rowan");
+      expect(signInResult(await send(board, callback, attempt.browser))).toBe("unavailable");
+      expect(provider.exchanges()).toBe(1);
+      expect(log.mock.calls).toEqual([["cherami: sign-in unavailable (exchange: OAUTH_RESPONSE_BODY_ERROR)"]]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("does not contact an untrusted discovered endpoint", async () => {
     redirected = "https://unexpected-endpoint.example.test/token";
     const board = createHandler(app, await storage());

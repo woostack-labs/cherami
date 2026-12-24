@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-// Cuts a release from main: checks, builds the package, commits the build on a release tag,
-// pushes the tag and creates the GitHub release with the changelog's notes.
+// Cuts a release from main: checks that CI passed, builds the package, commits the build on a
+// release tag, pushes the tag and creates the GitHub release with the changelog's notes.
 //
 //   pnpm release                 the whole release
 //   pnpm release --no-publish    everything up to the local tag; pushes nothing
@@ -48,6 +48,21 @@ export function changelogNotes(changelog: string, version: string): string | nul
   return notes || null;
 }
 
+/** Refuses a commit unless CI's runs for it on main have all finished green. */
+function requireGreenCi(sha: string) {
+  const query = ["--workflow", "ci.yml", "--branch", "main", "--event", "push", "--commit", sha];
+  const list = execFileSync("gh", ["run", "list", ...query, "--json", "status,conclusion,url"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  const runs = JSON.parse(list) as { status: string; conclusion: string; url: string }[];
+  if (runs.length === 0) fail(`CI hasn't run on ${sha}`);
+  for (const { status, conclusion, url } of runs) {
+    if (status !== "completed") fail(`CI hasn't finished on ${sha}: ${url}`);
+    if (conclusion !== "success") fail(`CI didn't pass on ${sha} (${conclusion}): ${url}`);
+  }
+}
+
 function remoteTagExists(tag: string) {
   return git("ls-remote", "--tags", "origin", `refs/tags/${tag}`) !== "";
 }
@@ -72,18 +87,16 @@ function release(publish: boolean) {
   if (remoteTagExists(tag)) fail(`the tag ${tag} already exists on origin`);
   const notes = changelogNotes(read("CHANGELOG.md"), version);
   if (!notes) fail(`CHANGELOG.md needs a "## [${version}] - YYYY-MM-DD" section with notes`);
-  if (publish && spawnSync("gh", ["auth", "status"], { stdio: "ignore" }).status !== 0) {
+  if (spawnSync("gh", ["auth", "status"], { stdio: "ignore" }).status !== 0) {
     fail("gh isn't signed in (gh auth login)");
   }
+  const source = git("rev-parse", "HEAD");
+  requireGreenCi(source);
 
-  // The checks, then the build.
   run("pnpm", "install", "--frozen-lockfile");
-  run("pnpm", "check");
-  run("pnpm", "--filter", "cherami-landing", "build");
   run("pnpm", "build:package");
 
   // The release commit, on a detached HEAD so main never gets build output.
-  const source = git("rev-parse", "HEAD");
   git("switch", "--quiet", "--detach");
   try {
     writeFileSync(join(root, "package.json"), `${JSON.stringify(releaseManifest(version, description), null, 2)}\n`);

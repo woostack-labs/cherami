@@ -217,6 +217,66 @@ describe("signatures", () => {
     expect(sign).not.toHaveBeenCalled();
   });
 
+  it("verifyWebhook accepts the longest event, in chunks, and refuses a body over 256 KB without reading the rest", async () => {
+    const send = async (text: string, stream: ReadableStream<Uint8Array>) => {
+      const timestamp = now();
+      return verifyWebhook(
+        new Request("https://app.example.com/hooks", {
+          method: "POST",
+          headers: {
+            "webhook-id": "msg_1",
+            "webhook-timestamp": String(timestamp),
+            "webhook-signature": await signWebhook(key, "msg_1", timestamp, text),
+          },
+          body: stream,
+          duplex: "half",
+        } as RequestInit),
+        HOOK_SECRET,
+      );
+    };
+    // Every character at its longest in JSON: a lone surrogate, written as a six-byte escape.
+    const longest = (count: number) => "\ud83d".repeat(count);
+    const person = { displayName: longest(80), hostUserId: longest(255), admin: true };
+    const images = Array.from({ length: 4 }, () => ({ url: "https://feedback.example.com/".padEnd(2000, "a") }));
+    const event = {
+      board: { name: "Café 🕊️" },
+      post: { title: longest(120), details: longest(5000), author: person, images },
+      comment: { body: longest(2000), author: person },
+      actor: person,
+    };
+    const text = JSON.stringify(event);
+    const bytes = new TextEncoder().encode(text);
+    const chunks = new ReadableStream<Uint8Array>({
+      start(controller) {
+        // Seven bytes at a time, so characters are split across chunks.
+        for (let at = 0; at < bytes.length; at += 7) controller.enqueue(bytes.slice(at, at + 7));
+        controller.close();
+      },
+    });
+    expect(await send(text, chunks)).toEqual(event);
+    // The limit has room for several times the longest event.
+    expect(bytes.length * 3).toBeLessThan(256 * 1024);
+
+    let sent = 0;
+    let canceled = false;
+    const chunk = 32 * 1024;
+    const tooLong = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += chunk;
+        controller.enqueue(new Uint8Array(chunk).fill(0x20));
+        if (sent >= 64 * chunk) controller.close();
+      },
+      cancel() {
+        canceled = true;
+      },
+    });
+    const refused = await send("", tooLong).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(WebhookVerificationError);
+    expect(refused).toMatchObject({ message: "Webhook body is too long" });
+    expect(sent).toBeLessThanOrEqual(10 * chunk);
+    expect(canceled).toBe(true);
+  });
+
   it("reads a secret with or without whsec_, and refuses one that isn't base64 or is under 24 bytes", () => {
     expect(webhookKey(HOOK_SECRET)).toHaveLength(32);
     expect(webhookKey(HOOK_SECRET.slice("whsec_".length))).toEqual(webhookKey(HOOK_SECRET));
