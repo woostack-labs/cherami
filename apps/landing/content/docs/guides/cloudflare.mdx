@@ -37,7 +37,7 @@ In `wrangler.local.jsonc`, change these three values and leave the rest:
   "directory": "dist/local",
 ```
 
-**Check:** with Keycloak running, `pnpm dev` still opens the board at `https://localhost:8787`, with your posts, and you can sign in.
+**Check:** stop `pnpm dev` and start it again, with Keycloak running. It still opens the board at `https://localhost:8787`, with your posts, and you can sign in.
 
 From now on, `pnpm dev` runs the local board and `pnpm run deploy` the live one. They share the installed Cher Ami, so you can try an upgrade locally first. When you change other settings, such as the theme or `comments`, change both config files. If Keycloak is gone or its certificate has expired, run `docker rm -f lantern-sign-in`, then the `openssl` and `docker run` commands from [the quick start](/docs/quick-start/#2-start-the-sign-in-provider) again.
 
@@ -49,7 +49,7 @@ From now on, `pnpm dev` runs the local board and `pnpm run deploy` the live one.
    pnpm exec wrangler d1 create lantern-feedback
    ```
 
-2. Add the board's hostname to `wrangler.jsonc`, after `d1_databases`. For a path of your site instead, use [these routes](/docs/guides/path/):
+2. Add the board's hostname to `wrangler.jsonc`, after `d1_databases`. To put the board on a path of your site instead, see [Serve the board on a path](/docs/guides/path/).
 
    ```jsonc title="wrangler.jsonc"
    "routes": [{ "pattern": "feedback.lantern.example", "custom_domain": true }],
