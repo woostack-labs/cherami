@@ -5,6 +5,7 @@ import { OIDC_CALLBACK, isOidcSubject } from "../config/oidc";
 import type { BoardConfig } from "../config/types";
 import type { VerifiedUser } from "./auth";
 import type { OidcStorage } from "./oidc-storage";
+import { providerProblems, readProvider } from "./oidc-provider";
 import { withoutNul } from "./posts";
 import { sha256 } from "./session";
 
@@ -36,16 +37,6 @@ export function boardOidc(
   }
   const secret = env?.[config.clientSecretEnv];
   if (typeof secret !== "string" || !secret.trim()) throw new Error("cherami: missing protected OIDC client secret");
-  const issuer = new URL(config.issuer);
-  const origins = new Set([issuer.origin, ...(config.endpointOrigins ?? [])]);
-  const trusted = (target: string | URL | undefined) => {
-    if (!target) throw new Error("cherami: missing OIDC endpoint");
-    const url = new URL(target);
-    if (url.protocol !== "https:" || url.username || url.password || url.hash || !origins.has(url.origin)) {
-      throw new Error("cherami: OIDC endpoint is outside trusted origins");
-    }
-    return url;
-  };
 
   const binding = JSON.stringify([
     "oidc-v1",
@@ -66,26 +57,8 @@ export function boardOidc(
     async discover() {
       const auth =
         config.clientAuth === "client_secret_post" ? client.ClientSecretPost(secret) : client.ClientSecretBasic(secret);
-      const result = await client.discovery(issuer, config.clientId, undefined, auth, {
-        timeout: 8,
-        execute: [client.enableNonRepudiationChecks],
-        [client.customFetch]: (url, { body, ...options }) => {
-          if (body !== undefined && !(body instanceof URLSearchParams)) {
-            throw new Error("cherami: unexpected OIDC request body");
-          }
-          // A redirect isn't followed, and the client accepts only a 200, so it ends the sign-in. "error"
-          // would throw on Workers before compatibility date 2026-12-22.
-          return fetch(trusted(url), { ...options, ...(body ? { body } : {}), redirect: "manual" });
-        },
-      });
-      const metadata = result.serverMetadata();
-      // Enforce an exact issuer even for providers for which the library supports issuer templates.
-      if (metadata.issuer !== config.issuer || !metadata.supportsPKCE("S256")) {
-        throw new Error("cherami: OIDC provider must advertise the configured issuer and S256");
-      }
-      trusted(metadata.authorization_endpoint);
-      trusted(metadata.jwks_uri);
-      trusted(metadata.token_endpoint);
+      const result = await readProvider(config, auth);
+      if (providerProblems(config, result).length > 0) throw new Error("cherami: the board refuses its OIDC provider");
       return result;
     },
   };

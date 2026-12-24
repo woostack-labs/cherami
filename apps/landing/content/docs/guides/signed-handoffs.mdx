@@ -30,7 +30,7 @@ That route, in your app, is most of the work. You need a board with its `url` se
 
 ## 1. Share a secret
 
-`cherami init` with sign-in on already made one, in the board's `.dev.vars`. Otherwise:
+`cherami init --sign-in` already made one, in the board's `.dev.vars`. Otherwise:
 
 ```sh
 node -e "console.log(crypto.randomBytes(32).toString('base64url'))"

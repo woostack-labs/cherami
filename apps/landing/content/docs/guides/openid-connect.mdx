@@ -78,7 +78,7 @@ Register a **confidential web client** at the provider for this board and enviro
 
 ## 3. Configure the board
 
-1. Set `oidc` in `cherami.config.ts`, as above, and remove `host` and `appDetails` if they're there. The [configuration reference](/docs/reference/configuration/#openid-connect) has every field.
+1. Set `oidc` in `cherami.config.ts`, as above. For a new board on Cloudflare, [`cherami init`](/docs/reference/cli/#openid-connect) writes it from v0.11.0, and prints the redirect URL. In a board you already made, set it yourself, and remove `host` and `appDetails` if they're there. The [configuration reference](/docs/reference/configuration/#openid-connect) has every field.
 2. Put the client secret in the board server's protected settings, under the name in `clientSecretEnv`: `pnpm exec wrangler secret put BOARD_OIDC_CLIENT_SECRET` on Cloudflare, or a secret environment variable elsewhere. Keep it out of the config, the browser, your app, git and logs.
 3. If the provider's documentation puts its authorization, token or key endpoints on another origin than its issuer, list exactly those `https` origins in `endpointOrigins`. The board refuses any other.
 4. Apply the migrations and deploy, on [Cloudflare](/docs/guides/cloudflare/), [Node](/docs/guides/node/) or [Vercel](/docs/guides/vercel/).
@@ -92,7 +92,15 @@ Two rules for what runs around the board:
 
 ## 4. Check it
 
-`cherami check` tests the address and database, but not the provider. Use a browser:
+First, in the board's folder:
+
+```sh
+pnpm exec cherami check https://feedback.lantern.example
+```
+
+It tests the address and the database. From v0.11.0, it also reads the provider's settings and keys as the board does, so it finds a wrong issuer, an address the board doesn't allow, or something the provider lacks. [Sign-in problems](/docs/reference/sign-in-errors/#what-cherami-check-reports) lists the fixes.
+
+It can't test the client ID and secret, the registered redirect URL, who has access, or whether the board's server can reach the provider. Use a browser for those:
 
 1. Open the board, select **Sign in** and sign in at the provider.
 2. Back on the board, reload. **Check:** the board's title and your name are the ones you expect.

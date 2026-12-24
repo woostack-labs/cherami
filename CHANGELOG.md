@@ -4,6 +4,10 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- **OpenID Connect in `cherami init` and `cherami check`.** `init` offers it first when it asks how people sign in, and takes `--oidc-issuer`, `--oidc-client-id`, and `--oidc-approved-subject` or `--oidc-eligibility-claim`. It writes a working `oidc` section, and prints the redirect URL to register and where to put the client secret, which it never asks for. The options you use now work as before, and `--yes` still sets up signed handoffs. In the board's folder, `check` now reads the provider's settings and keys as the board does, without signing anyone in. It names a wrong issuer, a provider it can't reach, and anything the board would refuse, and says what only a real sign-in can test. ([#110](https://github.com/woostack-labs/cherami/issues/110))
+
 ### Changed
 
 - **OpenID Connect sessions end 30 days after sign-in.** They used to renew while the person kept visiting, so someone who lost access could keep the board. Now they sign in at the provider again, and text they were writing comes back afterwards. Sessions from before the upgrade also end 30 days after their sign-in, so older ones end at once; with your own database adapter, that needs `findSession` to return the new optional `createdAt`, or they end when they expire, at most 30 days after the upgrade. Boards with signed handoffs keep their sessions as they are. ([#111](https://github.com/woostack-labs/cherami/issues/111))

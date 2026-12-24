@@ -4,7 +4,7 @@
 // The `cherami` command, installed with the package:
 //   cherami build [--config cherami.config.ts] [--out dist/client]
 //   cherami theme <tokens.json…> --map <mapping.json> [--out theme.css]
-//   cherami init [--name … --url … --app-url … --sign-in | --no-sign-in …] [--yes] [--force]
+//   cherami init [--name … --url … --oidc-issuer … | --sign-in | --no-sign-in …] [--yes] [--force]
 //   cherami upgrade [--to vX.Y.Z] [--check]
 //   cherami migrate [--database <url>]
 //   cherami check <board url> [--secret <secret>] [--issuer <issuer>] [--config cherami.config.ts]
@@ -15,6 +15,7 @@ import { createInterface } from "node:readline/promises";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { resolveConfig } from "../config/resolve.ts";
 import { buildBoard, loadConfig } from "./build.ts";
 import { checkBoard, type Step } from "./check.ts";
 import { init } from "./init.ts";
@@ -35,14 +36,27 @@ const USAGE = `Usage:
       cherami.config.ts, theme.css and logo.svg, and dev and deploy scripts in package.json. For a
       board on the web, wrangler.jsonc gets its route: a Custom Domain for its own hostname, or zone
       routes for a path on your site.
-      With sign-in, it puts a new shared secret, CHERAMI_SECRET, in .dev.vars (kept out of git).
+      People sign in with OpenID Connect (the --oidc options, recommended for a new board) or with
+      signed handoffs from your app (--sign-in, and what --yes takes when you don't say).
+      With signed handoffs, it puts a new shared secret, CHERAMI_SECRET, in .dev.vars (kept out of
+      git). It never asks for an OpenID Connect client's secret, and says where to put it.
       Asks for each answer not given as a flag:
         --name <name>            your app's name, shown in the board's header
         --url <url>              the board's address: its own host, https://feedback.example.com,
                                  or a path on your site, https://example.com/feedback
-                                 (default http://localhost:8787; --origin is the earlier name)
-        --app-url <url>          your app's address, for the back link and sign-in
-        --sign-in, --no-sign-in  whether people sign in through your app (default yes)
+                                 (default http://localhost:8787, or https with OpenID Connect;
+                                 --origin is the earlier name)
+        --app-url <url>          your app's address, for the back link and sign-in (optional with
+                                 OpenID Connect, and then never asked)
+        --oidc-issuer <url>      oidc.issuer: the provider's exact issuer
+        --oidc-client-id <id>    oidc.clientId: the board's client at the provider
+        --oidc-approved-subject <sub>
+                                 oidc.approvedSubjects: the provider's ID for someone with access;
+                                 repeat it for each person
+        --oidc-eligibility-claim <claim>
+                                 oidc.eligibilityClaim, instead: the ID token claim that is true for
+                                 whoever has access
+        --sign-in, --no-sign-in  signed handoffs through your app, or a read-only board
         --sign-in-url <url>      host.signInUrl (default <app-url>/feedback/sign-in?return_to={returnTo})
         --jwks-url <url>         host.jwksUrl: sign in with a key pair instead of a secret (never asked)
         --issuer <issuer>        host.issuer, any string (optional; never asked)
@@ -60,12 +74,14 @@ const USAGE = `Usage:
       DATABASE_AUTH_TOKEN, and a Postgres server's CA certificate (PEM) from DATABASE_CA_CERT. Workers
       hosts use wrangler d1 migrations apply instead.
   cherami check <board url> [--secret <secret>] [--issuer <issuer>] [--config cherami.config.ts]
-      Checks the board's address and database. For OpenID Connect, it does not contact the
-      provider or verify sign-in. Open the board in a browser, sign in, and check the board and account.
-      Legacy signed-handoff boards only: checks the app's sign-in route, return URL and, with
+      Checks the board's address and database. For OpenID Connect, run it in the board's folder:
+      it also reads the provider's settings and keys, as the board does, without signing anyone in
+      or using the client secret. It says what's left to test by signing in from the board.
+      Signed-handoff boards only: checks the app's sign-in route, return URL and, with
       host.autoSignIn on, prompt=none. The --secret option (or CHERAMI_SECRET from the environment
       or .dev.vars) also tests sign-in and launch tokens with a throwaway user. It never posts or
-      votes, and never prints the secret. The --issuer and --config options supply legacy host settings.
+      votes, and never prints the secret. The --issuer option supplies host.issuer.
+      The --config option names the board's config, when it isn't cherami.config.ts here.
       Exit code 0 when every check passes or is skipped, 1 on any failure.`;
 
 // The installed package's package.json: dist/lib/cli.js in a release, src/cli/index.ts in the workspace.
@@ -122,6 +138,10 @@ async function main(argv: string[]) {
         origin: { type: "string" },
         "app-url": { type: "string" },
         "sign-in": { type: "boolean" },
+        "oidc-issuer": { type: "string" },
+        "oidc-client-id": { type: "string" },
+        "oidc-approved-subject": { type: "string", multiple: true },
+        "oidc-eligibility-claim": { type: "string" },
         "jwks-url": { type: "string" },
         issuer: { type: "string" },
         "sign-in-url": { type: "string" },
@@ -145,6 +165,10 @@ async function main(argv: string[]) {
           issuer: values.issuer,
           signInUrl: values["sign-in-url"],
           admins: values.admin,
+          oidcIssuer: values["oidc-issuer"],
+          oidcClientId: values["oidc-client-id"],
+          oidcSubjects: values["oidc-approved-subject"],
+          oidcClaim: values["oidc-eligibility-claim"],
         },
         yes: values.yes,
         force: values.force,
@@ -210,13 +234,18 @@ async function main(argv: string[]) {
     });
     const [url] = positionals;
     if (!url || positionals.length > 1) throw new Error(`cherami check needs the board's address\n\n${USAGE}`);
-    // The board's own config, when the check runs in its folder: a key pair's key set and the issuer.
+    // The board's own config, when the check runs in its folder: the provider, or a key pair's key set and the issuer.
     const configPath = resolve(values.config ?? "cherami.config.ts");
+    const load = async () => {
+      const config = await loadConfig(configPath);
+      if (config.oidc) resolveConfig(config); // the provider is checked only with settings a board accepts
+      return config;
+    };
     const local =
       values.config !== undefined
-        ? await loadConfig(configPath)
+        ? await load()
         : existsSync(configPath)
-          ? await loadConfig(configPath).catch((error: unknown) => {
+          ? await load().catch((error: unknown) => {
               console.log(
                 `cherami check: couldn't read cherami.config.ts, so checking without it: ${(error as Error).message}`,
               );
@@ -232,6 +261,7 @@ async function main(argv: string[]) {
         issuer: values.issuer ?? local?.host?.issuer,
         jwksUrl: local?.host?.jwksUrl,
         algorithms: local?.host?.algorithms,
+        config: local ?? undefined,
       },
       { report: (step) => console.log(formatStep(step)) },
     );

@@ -145,7 +145,7 @@ describe("cherami check", () => {
   }
 
   for (const url of ["https://standalone.example.test", "https://standalone.example.test/ideas"]) {
-    it(`checks board and database without attempting OIDC sign-in at ${url}`, async () => {
+    it(`checks board and database alone without an OIDC board's own config at ${url}`, async () => {
       const config: CheramiConfig = {
         url,
         name: "Reading Room",
@@ -178,8 +178,8 @@ describe("cherami check", () => {
       ]);
       expect(steps.at(-1)).toMatchObject({
         status: "skip",
-        title: "Provider sign-in",
-        detail: expect.stringContaining("not verified; sign in from the board in a browser"),
+        title: "Signing in",
+        detail: expect.stringContaining("sign in from the board to test them"),
       });
       expect(await count(client, "SELECT COUNT(*) FROM users")).toBe(0);
       expect(await count(client, "SELECT COUNT(*) FROM oidc_transactions")).toBe(0);

@@ -131,6 +131,22 @@ describe("cherami init", () => {
     }
     const readOnly = initFiles({ url: "http://localhost:8787", ...lantern, signIn: null });
     expect(reference.get("cherami.config.ts (--no-sign-in)")).toBe(readOnly["cherami.config.ts"]);
+    const oidc = initFiles({
+      url: "https://feedback.lantern.example",
+      name: "Lantern",
+      appUrl: null,
+      signIn: null,
+      oidc: {
+        freshBoard: true,
+        environment: "production",
+        mode: "standalone",
+        issuer: "https://login.lantern.example",
+        clientId: "feedback-board",
+        clientSecretEnv: "BOARD_OIDC_CLIENT_SECRET",
+        approvedSubjects: ["reader-001", "reader-002"],
+      },
+    });
+    expect(reference.get("cherami.config.ts (OpenID Connect)")).toBe(oidc["cherami.config.ts"]);
     expect(reference.get("package.json (scripts)")).toBe(
       Object.entries(INIT_SCRIPTS)
         .map(([name, command]) => JSON.stringify(name) + ": " + JSON.stringify(command))
@@ -207,7 +223,7 @@ describe("cherami init", () => {
 
   it("names the missing answers instead of waiting when there's no terminal", async () => {
     await expect(run({ given: {}, yes: false })).rejects.toThrow(
-      "no terminal to ask in, so pass the answers as flags: --name, --url, --app-url, --sign-in or --no-sign-in",
+      "no terminal to ask in, so pass the answers as flags: --name, --oidc-issuer, --sign-in or --no-sign-in, --url, --app-url",
     );
     await expect(run({ given: { name: "Lantern" } })).rejects.toThrow("--app-url has no default");
     await expect(run({ given: { ...lantern, signIn: true }, yes: false })).rejects.toThrow(
@@ -282,7 +298,7 @@ describe("cherami init", () => {
 
   it("asks for each answer not given, offering the defaults", async () => {
     const asked: string[] = [];
-    const replies = ["Lantern", "", "https://lantern.example", "no"];
+    const replies = ["Lantern", "3", "", "https://lantern.example"];
     await run({
       given: {},
       yes: false,
@@ -293,9 +309,9 @@ describe("cherami init", () => {
     });
     expect(asked).toEqual([
       "Your app's name, shown in the board's header []",
+      expect.stringMatching(/^How do people sign in to post and vote\?\n[^]*\nEnter 1 to 3 \[1\]$/),
       "The board's address: its own host (https://feedback.example.com) or a path on your site (https://example.com/feedback) [http://localhost:8787]",
       "Your app's address, for the back link and sign-in []",
-      "Do people sign in through your app to post and vote? (yes/no) [yes]",
     ]);
     expect(read("cherami.config.ts")).toContain(`url: "http://localhost:8787",`);
     expect(read("cherami.config.ts")).toContain("No host: a read-only board.");
