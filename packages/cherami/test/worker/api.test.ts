@@ -5,6 +5,7 @@ import { exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import example from "../../../../examples/demo-host/cherami.config";
 import type { PostDetail, PostPage } from "../../src/worker/posts";
+import { emptyDatabase } from "./shared";
 
 // No fixed host: requests go to the example config's origin.
 const ORIGIN = example.origin ?? "";
@@ -13,11 +14,8 @@ const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 10, 1);
 
 async function seed() {
+  await emptyDatabase();
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM moderation_events"),
-    env.DB.prepare("DELETE FROM votes"),
-    env.DB.prepare("DELETE FROM posts"),
-    env.DB.prepare("DELETE FROM users"),
     env.DB.prepare(
       "INSERT INTO users (id, host_user_id, display_name) VALUES (1, 'h1', 'Maya R.'), (2, 'h2', 'Jonas P.'), (3, 'h3', 'Voter'), (4, 'h4', 'Voter')",
     ),

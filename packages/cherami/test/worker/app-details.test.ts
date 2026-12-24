@@ -11,6 +11,7 @@ import { createHandler } from "../../src/worker/handler";
 import { d1Database } from "../../src/worker/d1";
 import { jwtAuth } from "../../src/worker/handoff";
 import type { BoardInputs } from "../../src/worker/board";
+import { emptyDatabase } from "./shared";
 
 const BOARD = "https://board.example.test/products/lantern/feedback";
 const ORIGIN = new URL(BOARD).origin;
@@ -76,13 +77,7 @@ const assertNoDetails = async (response: Response) => {
   if (!response.headers.get("content-type")?.includes("text/html")) expect(text).not.toContain('"appDetails":');
 };
 
-beforeEach(async () => {
-  await env.DB.batch(
-    ["feedback_draft_stage", "posts", "users", "handoff_tokens", "rate_limits"].map((table) =>
-      env.DB.prepare(`DELETE FROM ${table}`),
-    ),
-  );
-});
+beforeEach(emptyDatabase);
 
 describe("private app drafts, through the mounted board", () => {
   it("stages in the body, clears it at first pickup, and never publishes on launch or replay", async () => {

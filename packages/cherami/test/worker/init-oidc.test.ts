@@ -1,25 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import appLinked from "virtual:init-config/app-linked";
 import standalone from "virtual:init-config/standalone";
 import { createWorker } from "../../src/worker/factory";
 import { OIDC_BOARD } from "../fixtures/oidc-board";
 import { cookies, location, oidcBrowser } from "./oidc-browser";
+import { emptyDatabase } from "./shared";
 
 // The cherami.config.ts that `cherami init` writes (test/fixtures/init-oidc.ts), as it is, on Workers.
 const { url } = OIDC_BOARD;
 
 describe("a board cherami init set up with OpenID Connect, on Workers", () => {
   // Each mode needs a new, empty database.
-  beforeEach(async () => {
-    await env.DB.batch(
-      ["DELETE FROM sessions", "DELETE FROM users", "UPDATE cherami_auth_store SET binding = NULL"].map((sql) =>
-        env.DB.prepare(sql),
-      ),
-    );
-  });
+  beforeEach(emptyDatabase);
 
   it.each([
     ["standalone", standalone],

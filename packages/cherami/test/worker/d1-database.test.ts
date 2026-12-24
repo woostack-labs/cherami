@@ -9,27 +9,11 @@ import { appDetailsContract } from "./app-details-contract";
 import { databaseContract } from "./database-contract";
 import { oidcStorageContract } from "./oidc-storage-contract";
 import { rollbackContract } from "./rollback-contract";
-
-const TABLES = [
-  "erased_people",
-  "erased_files",
-  "oidc_transactions",
-  "feedback_draft_stage",
-  "comments",
-  "post_images",
-  "moderation_events",
-  "votes",
-  "posts",
-  "sessions",
-  "handoff_tokens",
-  "rate_limits",
-  "users",
-];
+import { emptyDatabase } from "./shared";
 
 async function fresh() {
   await env.DB.prepare("DROP TRIGGER IF EXISTS refuse_app_details").run();
-  await env.DB.batch(TABLES.map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
-  await env.DB.prepare("UPDATE cherami_auth_store SET binding = NULL WHERE id = 1").run();
+  await emptyDatabase();
   return {
     db: d1Database(env.DB),
     previous: previousDatabase(env.DB),
@@ -55,7 +39,7 @@ rollbackContract("D1", fresh);
 // between the check and the batch here.
 describe("D1: a claim between the image check and the batch", () => {
   it("refuses the post with InvalidImages and writes nothing", async () => {
-    await env.DB.batch(TABLES.map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
+    await emptyDatabase();
     const T0 = Date.UTC(2026, 10, 1);
     const plain = d1Database(env.DB);
     const author = await plain.upsertUser({ hostUserId: "a", displayName: "A" }, T0);

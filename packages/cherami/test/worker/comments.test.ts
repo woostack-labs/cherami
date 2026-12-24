@@ -3,20 +3,9 @@
 import { env } from "cloudflare:test";
 import { d1Database } from "../../src/worker/d1";
 import { commentRoutes } from "./comments-contract";
-
-const TABLES = [
-  "comments",
-  "post_images",
-  "moderation_events",
-  "votes",
-  "posts",
-  "sessions",
-  "handoff_tokens",
-  "rate_limits",
-  "users",
-];
+import { emptyDatabase } from "./shared";
 
 commentRoutes("D1", async () => {
-  await env.DB.batch(TABLES.map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
+  await emptyDatabase();
   return { db: d1Database(env.DB) };
 });

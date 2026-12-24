@@ -13,6 +13,7 @@ import { createWorker } from "../../src/worker/factory";
 import { jwtAuth, verifyHandoff } from "../../src/worker/handoff";
 import { clearJwksCache } from "../../src/worker/jwks";
 import keyPair from "../fixtures/key-pair-config";
+import { emptyDatabase } from "./shared";
 
 // The example host, Lantern, running the board inside its own Worker: the board on
 // feedback.lantern.test and the app on lantern.test, one Worker dispatching by hostname. The app
@@ -142,13 +143,7 @@ describe("a host Worker mounting the board by hostname", () => {
   const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
   const send = (request: Request) => lantern.fetch!(request as never, env, ctx);
 
-  beforeEach(async () => {
-    await env.DB.batch(
-      ["moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
-        env.DB.prepare(`DELETE FROM ${t}`),
-      ),
-    );
-  });
+  beforeEach(emptyDatabase);
 
   it("signs in with keys passed in-process, without the board fetching anything", async () => {
     const returnTo = `${ORIGIN}/?cherami_state=${STATE}`;

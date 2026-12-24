@@ -8,26 +8,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import example from "../../../../examples/demo-host/cherami.config";
 import { brandUrl, resolveConfig } from "../../src/config/resolve";
 import { createApp } from "../../src/worker/app";
-import type { AuthAdapter } from "../../src/worker/auth";
 import { IMAGE_DELETE_AFTER, IMAGE_UPLOAD_TTL } from "../../src/worker/database";
 import { createHandler } from "../../src/worker/handler";
 import { IMAGE_MAX_BYTES } from "../../src/worker/images";
 import type { PostDetail, PostPage } from "../../src/worker/posts";
 import { LIMITS } from "../../src/worker/rate-limit";
 import { contains, GIF, JPEG, jpegWithGps, PNG, WEBP } from "../fixtures/images";
+import { auth, emptyDatabase } from "./shared";
 
 // Image uploads on a board that turns them on, with D1 and the R2 bucket bound as IMAGES.
 const ORIGIN = example.origin ?? "";
-let n = 0;
-const auth: AuthAdapter = {
-  verifyHandoff: async (credential, now) => ({
-    user: { hostUserId: credential, displayName: credential === "admin" ? "Rae T." : credential },
-    tokenId: `t-${++n}`,
-    expiresAt: now + 60_000,
-    state: "s",
-  }),
-  isAdmin: (user) => user.hostUserId === "admin",
-};
 const withImages = resolveConfig({ ...example, images: true }, brandUrl);
 const withoutImages = resolveConfig({ ...example, images: false }, brandUrl);
 const app = createApp({ auth: () => auth }, withImages);
@@ -76,19 +66,7 @@ let admin: string;
 
 beforeEach(async () => {
   await settled();
-  await env.DB.batch(
-    [
-      "comments",
-      "post_images",
-      "moderation_events",
-      "votes",
-      "posts",
-      "sessions",
-      "handoff_tokens",
-      "rate_limits",
-      "users",
-    ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
-  );
+  await emptyDatabase();
   member = await signIn("member");
   admin = await signIn("admin");
 });

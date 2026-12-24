@@ -9,75 +9,23 @@ import example from "../../../../examples/demo-host/cherami.config";
 import { SORTS, STATUSES } from "../../src/config/types";
 import { brandUrl, resolveConfig } from "../../src/config/resolve";
 import { createApp } from "../../src/worker/app";
-import type { AuthAdapter } from "../../src/worker/auth";
-import type { Database } from "../../src/worker/database";
 import { d1Database } from "../../src/worker/d1";
 import type { PostPage } from "../../src/worker/posts";
 import { LIMITS } from "../../src/worker/rate-limit";
+import { auth, ClassDatabase, emptyDatabase } from "./shared";
 
 // The MCP server against D1, through the real Worker routes and the SDK's own client. The board
 // has sign-in with an admin, so the tests can show the MCP ignores an admin's session.
 const ORIGIN = example.origin ?? "";
-const auth: AuthAdapter = {
-  verifyHandoff: async (credential, now) => ({
-    user: { hostUserId: credential, displayName: "Rae T." },
-    tokenId: crypto.randomUUID(),
-    expiresAt: now + 60_000,
-    state: "s",
-  }),
-  isAdmin: (user) => user.hostUserId === "admin",
-};
 const app = createApp({ auth: () => auth }, resolveConfig({ ...example, comments: "signed-in" }, brandUrl));
 
 /** A class adapter exposing its comments (and images) through prototype getters, as a host's class adapter might. */
-class GetterDatabase implements Database {
-  constructor(private readonly inner: Database) {}
-
+class GetterDatabase extends ClassDatabase {
   get images() {
     return this.inner.images!;
   }
   get comments() {
     return this.inner.comments!;
-  }
-
-  listPosts(...args: Parameters<Database["listPosts"]>) {
-    return this.inner.listPosts(...args);
-  }
-  getPost(...args: Parameters<Database["getPost"]>) {
-    return this.inner.getPost(...args);
-  }
-  moderatePost(...args: Parameters<Database["moderatePost"]>) {
-    return this.inner.moderatePost(...args);
-  }
-  upsertUser(...args: Parameters<Database["upsertUser"]>) {
-    return this.inner.upsertUser(...args);
-  }
-  createPost(...args: Parameters<Database["createPost"]>) {
-    return this.inner.createPost(...args);
-  }
-  setVote(...args: Parameters<Database["setVote"]>) {
-    return this.inner.setVote(...args);
-  }
-  useHandoff(...args: Parameters<Database["useHandoff"]>) {
-    return this.inner.useHandoff(...args);
-  }
-  createSession(...args: Parameters<Database["createSession"]>) {
-    return this.inner.createSession(...args);
-  }
-  findSession(...args: Parameters<Database["findSession"]>) {
-    return this.inner.findSession(...args);
-  }
-  extendSession(...args: Parameters<Database["extendSession"]>) {
-    return this.inner.extendSession(...args);
-  }
-  deleteSession(...args: Parameters<Database["deleteSession"]>) {
-    return this.inner.deleteSession(...args);
-  }
-  countRequest(...args: Parameters<Database["countRequest"]>) {
-    return this.inner.countRequest(...args);
-  }
-  pruneExpired(...args: Parameters<Database["pruneExpired"]>) {
-    return this.inner.pruneExpired(...args);
   }
 }
 const T0 = Date.UTC(2026, 10, 1);
@@ -139,11 +87,7 @@ async function apiAll(sort: string, status: string) {
 let adminCookie: string;
 
 beforeEach(async () => {
-  await env.DB.batch(
-    ["comments", "moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
-      env.DB.prepare(`DELETE FROM ${t}`),
-    ),
-  );
+  await emptyDatabase();
   await env.DB.prepare(
     "INSERT INTO users (id, host_user_id, display_name) VALUES (1, 'a', 'Maya R.'), (2, 'b', 'Jonas P.'), (3, 'c', 'Voter')",
   ).run();
