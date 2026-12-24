@@ -2,15 +2,54 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
-## [Unreleased]
+## [0.11.0] - 2026-12-24
+
+A new board with OpenID Connect sign-in no longer needs its config written by hand: `cherami init` writes it, and `cherami check` finds a wrong issuer, or anything else the board would refuse at your provider, before anyone tries to sign in. The [quick start](https://landing.cher-ami.workers.dev/docs/quick-start/) goes from an empty folder to a signed-in post that way. And someone who loses access at your provider can now keep the board for 30 days after their last sign-in at most; before, they kept it for as long as they kept visiting. Install it with `pnpm add github:woostack-labs/cherami#v0.11.0`.
+
+**On an OpenID Connect board, the upgrade signs out everyone who last signed in more than 30 days ago.** They sign in at your provider again and are back. Boards with signed handoffs keep all their sessions, which still renew with use.
+
+Boards on 0.10.0 need no config change, and there's no new migration.
+
+### Upgrade from 0.10.0
+
+1. Install the new tag in the board. In the board's folder, `pnpm exec cherami upgrade` does it; by hand, it's `pnpm add github:woostack-labs/cherami#v0.11.0`. Your app's server can stay on 0.10.0: `cherami/host` hasn't changed.
+2. Deploy the board.
+
+   On Cloudflare Workers, in the board's folder:
+
+   ```sh
+   pnpm run deploy
+   ```
+
+   (Without the script `cherami init` writes, it's `pnpm exec wrangler deploy`.)
+
+   On a Node server, rebuild, then restart it:
+
+   ```sh
+   pnpm exec cherami build
+   ```
+
+   On Vercel, deploy: the build command does the rest.
+
+3. Check the live board, in its folder: `pnpm exec cherami check <board url>`. With OpenID Connect, it now reads your provider's settings too.
+
+A board on 0.5.0 or later can come straight to 0.11.0, but has migrations to apply before it deploys. Follow the steps under 0.10.0 with the new tag, and read the upgrade notes of the versions in between.
+
+To go back, redeploy 0.10.0; the database needs no change. On an OpenID Connect board, 0.10.0 accepts the older sessions again until they expire, and renews them while people visit, so someone who lost access at your provider can be back on the board without signing in. To prevent that, first run `DELETE FROM sessions` on the board's database. It signs everyone out.
+
+#### If you wrote your own adapter
+
+Nothing is needed. With your own database adapter and `oidc`, have `findSession` return the new optional `createdAt`, the time the session was saved. Without it, sessions 0.10.0 already renewed end when they expire, at most 30 days after the upgrade.
 
 ### Added
 
-- **OpenID Connect in `cherami init` and `cherami check`.** `init` offers it first when it asks how people sign in, and takes `--oidc-issuer`, `--oidc-client-id`, and `--oidc-approved-subject` or `--oidc-eligibility-claim`. It writes a working `oidc` section, and prints the redirect URL to register and where to put the client secret, which it never asks for. The options you use now work as before, and `--yes` still sets up signed handoffs. In the board's folder, `check` now reads the provider's settings and keys as the board does, without signing anyone in. It names a wrong issuer, a provider it can't reach, and anything the board would refuse, and says what only a real sign-in can test. ([#110](https://github.com/woostack-labs/cherami/issues/110))
+- **OpenID Connect in `cherami init`.** `init` offers it first when it asks how people sign in, and takes `--oidc-issuer`, `--oidc-client-id`, and `--oidc-approved-subject` or `--oidc-eligibility-claim`. It writes a working `oidc` section, and prints the redirect URL to register and where to put the client secret, which it never asks for. The options you use now work as before, and `--yes` still sets up signed handoffs. ([#110](https://github.com/woostack-labs/cherami/issues/110))
+- **OpenID Connect in `cherami check`.** In the board's folder, it now reads the provider's settings and keys as the board does, without signing anyone in. It names a wrong issuer, a provider it can't reach, and anything the board would refuse, and says what only a real sign-in can test. ([#110](https://github.com/woostack-labs/cherami/issues/110))
+- For code beyond the config, new and optional: `SessionRecord.createdAt`.
 
 ### Changed
 
-- **OpenID Connect sessions end 30 days after sign-in.** They used to renew while the person kept visiting, so someone who lost access could keep the board. Now they sign in at the provider again, and text they were writing comes back afterwards. Sessions from before the upgrade also end 30 days after their sign-in, so older ones end at once; with your own database adapter, that needs `findSession` to return the new optional `createdAt`, or they end when they expire, at most 30 days after the upgrade. Boards with signed handoffs keep their sessions as they are. ([#111](https://github.com/woostack-labs/cherami/issues/111))
+- **OpenID Connect sessions end 30 days after sign-in.** They used to renew while the person kept visiting. Now the board shows its sign-in page when they end, also while someone is using it, and the text of a post or comment they were writing comes back once they sign in again. ([#111](https://github.com/woostack-labs/cherami/issues/111))
 
 ### Fixed
 
