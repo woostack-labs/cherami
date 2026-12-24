@@ -14,7 +14,7 @@ description: Set up OpenID Connect for a new web board or connect an existing ap
 
 ### Register and configure
 
-1. Use Cher Ami v0.9.0 or later. Start with a new, isolated database for each board and environment. Don’t point it at an existing board database or share it with a legacy runtime. Have the provider admin register a **confidential web client** per board and environment. Its exact redirect URI is the board’s canonical HTTPS URL plus `/api/auth/callback`, including the board’s path.
+1. Use Cher Ami v0.10.0 or later. Start with a new, isolated database for each board and environment. Don’t point it at an existing board database or share it with a legacy runtime. Have the provider admin register a **confidential web client** per board and environment. Its exact redirect URI is the board’s canonical HTTPS URL plus `/api/auth/callback`, including the board’s path.
 2. For a standalone board, ask the provider admin to use the provider’s supported admin tools or documented process to obtain the exact `sub` values the issuer will send to this client for the people you want to approve. Pairwise subjects can differ from the IDs for another client or app, even at the same issuer. Before starting the board, you need at least one such subject in `approvedSubjects`. If the provider can’t supply the right subjects before startup, choose one that can. Don’t substitute email addresses or ask people to send you tokens.
 3. Set the config below in `cherami.config.ts` instead of `host`. Set the provider-issued secret in protected **board-server** settings under the name in `clientSecretEnv`. Don’t put the value in the config, browser, app, source control or logs. The client must use `client_secret_basic` (default) or `client_secret_post`. Allow only the specific trusted HTTPS origins the issuer documents for its authorization, token or key endpoints when they differ from its own origin (`endpointOrigins`).
 4. Apply the packaged migrations using your usual [Node](/docs/guides/node/), [Vercel](/docs/guides/vercel/) or Worker release steps. OIDC needs migration 0008 and a database adapter with OIDC storage support. The board refuses an existing identity/session store or a different environment, URL, issuer or client on a bound store. There is no in-place conversion or fallback to legacy sign-in. Serve any apps sharing the board’s origin within the same trust boundary. Don’t log callback queries or token exchanges at your proxy or application host.
@@ -106,7 +106,7 @@ Keep it out of git and out of `cherami.config.ts`. Give the same value to both s
 In your app's package (not the board's), install the same release tag as the board:
 
 ```sh
-pnpm add github:woostack-labs/cherami#v0.9.0
+pnpm add github:woostack-labs/cherami#v0.10.0
 ```
 
 ## 3. Add the sign-in route
