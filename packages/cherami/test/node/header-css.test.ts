@@ -37,6 +37,17 @@ describe("the header and account menu layout", () => {
     expect(rule(styles("board.css"), "p")).toEqual({ margin: "0" });
   });
 
+  it("spaces the account menu's name from the avatar with the row's gap alone", () => {
+    const signIn = styles("sign-in.css");
+    expect(rule(signIn, '[data-ca="account-summary"]')).toMatchObject({ gap: "var(--ca-space-3)" });
+    expect(rule(signIn, ".ca-account-summary-text")).toEqual({
+      display: "grid",
+      "min-width": "0",
+      "padding-block": "var(--ca-space-2)",
+      "padding-inline-end": "var(--ca-space-3)",
+    });
+  });
+
   it("caps the account menu at six targets, truncating a long name instead of wrapping the Admin badge", () => {
     const signIn = styles("sign-in.css");
     expect(rule(signIn, '[data-ca="account-menu"]')).toMatchObject({
