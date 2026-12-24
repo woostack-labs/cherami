@@ -7,7 +7,7 @@ When someone deletes their account in your app, or asks you to delete their data
 
 ## Before you start
 
-- This comes with the next release of Cher Ami. [Upgrade](/docs/guides/upgrade/) both the board and your app's `cherami/host` to it, and apply its migration, `0009_erase_person.sql`, before you deploy the board.
+- Use Cher Ami v0.10.0 or later. [Upgrade](/docs/guides/upgrade/) both the board and your app's `cherami/host` to it, and apply the migration `0009_erase_person.sql`, before you deploy the board.
 - The board needs [signed handoffs](/docs/guides/sign-in/#legacy-app-signed-handoffs). An OpenID Connect board has no signing key of your app's to check the call with, so it can't erase anyone.
 - D1, libSQL and Postgres support it, with every file storage. Your own database adapter needs the [optional capability](/docs/reference/adapters/#erasurerecords), and your own auth adapter needs `verifyErase`.
 
@@ -46,7 +46,7 @@ The board also keeps a hash of the user ID and the time of the erase, so a sign-
 The board can't reach copies elsewhere:
 
 - **Webhooks:** erasing sends no event, and events your [webhook](/docs/guides/webhooks/) receivers already got stay with them. Delete those yourself, and wait a minute first: an event from just before the erase, with the person's name and ID, can still arrive about 30 seconds after it, when a delivery is retried. If the person removed someone's image as an admin less than a minute before, its `image.removed` event may not be sent.
-- **Backups:** the person stays in database and file storage backups, including D1 Time Travel, until those expire. After you restore one, erase everyone again who was erased since it was made.
+- **Backups:** the person stays in database and file storage backups, including D1 Time Travel, until those expire. After you restore one, erase everyone again who was erased since it was made. Do it only once the board uses the restored database: before that, the call reaches the old one, where the person is already gone, and reports success. Keep visitors out of the board until every call has returned.
 
 If you [go back to an older version](/docs/guides/upgrade/#go-back-to-an-older-version) without this feature, wait two and a half minutes after the last erase. Older versions don't check for erased people, so a sign-in link from before the erase would bring the person back. On D1 and libSQL they can also give a deleted person's, post's or comment's ID to a new one, so an old link can open something else.
 
