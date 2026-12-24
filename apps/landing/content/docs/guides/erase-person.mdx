@@ -3,9 +3,9 @@ title: Erase a person
 description: Delete one person and everything of theirs from the board, with one call from your app's server.
 ---
 
-<Callout title="Comes with the next release">
-  This isn't in v0.9.0. When the next release is out, install it for the board and for your app's `cherami/host`, and
-  apply its migration, `0009_erase_person.sql`, before you deploy the board.
+<Callout title="Needs v0.10.0 or later">
+  [Upgrade](/docs/guides/upgrade/) both the board and your app's `cherami/host` to it. The board needs its migration,
+  `0009_erase_person.sql`, before you deploy.
 </Callout>
 
 ```ts
@@ -49,15 +49,16 @@ Someone who signs in later with a new link starts as a new person. If your serve
 ## Copies the board can't reach
 
 - **Webhooks.** Erasing sends no event, and your receivers keep what they already got. Wait a minute, then delete the person's data there yourself. The wait matters because the board retries: an event from just before the erase, with the person's name and ID, can still arrive about 30 seconds after it. If the person removed someone's image as an admin less than a minute before, its `image.removed` event may never be sent.
-- **Backups.** The person stays in database and file storage backups, D1 Time Travel included, until those expire. After you restore one, call `erasePerson` again for everyone erased since it was made.
+- **Backups.** The person stays in database and file storage backups, D1 Time Travel included, until those expire. If you restore one, everyone erased since it was made is back. [Restore a backup](/docs/guides/upgrade/#restore-a-backup) says when to call `erasePerson` for them again: only once the board runs on the restored database, and before you let visitors in.
 - **Older versions.** Before you [go back](/docs/guides/upgrade/#go-back-to-an-older-version) to a version without this feature, wait two and a half minutes after the last erase. Older versions don't check for erased people, so an earlier sign-in link would bring the person back. On D1 and libSQL they can also give a deleted person's, post's or comment's ID to a new one, so an old link can open something else.
 
 ## Image files it can leave behind
 
-An erase can't find an image file that has no record. The board never shows such a file, but it stays in your storage. It happens in two cases:
+An erase can't find an image file that has no record. The board never shows such a file, but it stays in your storage. It happens in three cases:
 
 - **An upload was cut off on v0.9.0 or older**, however long ago. Those versions stored the file before its record.
 - **An upload was under way at the moment of the erase and never finished**, because it was cut off, or the database or file storage failed.
+- **You restored an older database.** The files of images posted since that backup are still in your storage, but the restored database has no record of them.
 
 To find them, in this order:
 

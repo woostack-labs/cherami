@@ -11,7 +11,7 @@ pnpm run deploy             # applies them to the real database, then deploys
 
 Read what `cherami upgrade` prints before you go on, especially breaking changes. It never applies migrations or deploys. If `pnpm dev` can't sign you in, [give the local board its own settings](/docs/guides/cloudflare/#1-keep-the-local-board).
 
-**Always apply the migrations before the new version starts.** It's safe to run them when there's nothing new.
+**Always apply the migrations before the new version starts.** It's safe to run them when there's nothing new. v0.10.0 adds `0009_erase_person.sql`, and every board needs it, even one that never erases anyone, because signing in reads its tables.
 
 | Where the board runs | Apply the migrations with                                                  |
 | -------------------- | -------------------------------------------------------------------------- |
@@ -33,34 +33,47 @@ pnpm exec cherami upgrade --to vX.Y.Z
 
 Then deploy, and **leave the database migrated**. An older version runs on a newer database unless the changelog says otherwise. Don't restore a backup to go back: that deletes everything posted since.
 
-A board that uses OpenID Connect must stay on v0.9.0 or later. Older versions ignore that setting, so nobody could sign in and anyone could read the posts.
+A board that uses OpenID Connect must stay on v0.9.0 or later. Older versions ignore that setting, so nobody could sign in and anyone could read the posts. On Cloudflare, sign-in on v0.9.0 also needs a flag in `wrangler.jsonc`, which the [changelog](https://github.com/woostack-labs/cherami/blob/main/CHANGELOG.md) names under 0.10.0.
 
 ## Back up and restore
-
-Restore only when the data itself is damaged. Always restore to a **new, empty database**, check it, then point the board at it. Don't run the migrations first, because the backup has the tables.
 
 A backup holds everything on the board, hidden posts and private app details included. Keep it as private as the database.
 
 ### D1
 
 ```sh
-# Back up
+# Back up. The board can't answer while this runs
 pnpm exec wrangler d1 export DB --remote --output=backup.sql
 
-# Restore: create a database, put its ID in wrangler.jsonc, then
-pnpm exec wrangler d1 execute DB --remote --file=backup.sql
+# Restore. If it offers to add the database to your config, say no
+pnpm exec wrangler d1 create lantern-feedback-restored &&
+  pnpm exec wrangler d1 execute lantern-feedback-restored --remote --file=backup.sql &&
+  pnpm exec wrangler d1 execute lantern-feedback-restored --remote \
+    --command "DELETE FROM sessions; SELECT count(*) FROM posts;"
 ```
 
-D1 can also go back to any minute of the last 7 or 30 days by itself, with [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
+D1's own [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) can also go back to any minute of the last 7 days, or 30 on a paid plan. It's different: it **overwrites the live database** and drops everything posted since. It prints a bookmark that undoes it, so keep that. If you use it, [close the board](#close-the-board-to-visitors) first all the same, then run these, [erase people again](#restore-a-backup) and open the board:
+
+```sh
+pnpm exec wrangler d1 migrations apply DB --remote
+pnpm exec wrangler d1 execute DB --remote --command "DELETE FROM sessions"
+```
 
 ### A SQLite file
 
 ```sh
 # Back up, also while the board runs
-sqlite3 board.db ".backup backup.db"
+sqlite3 -readonly board.db ".backup backup.db"
 
-# Restore: stop the board, then
-rm -f board.db-wal board.db-shm && cp backup.db board.db
+# Restore to a new file
+test ! -e board-restored.db && cp backup.db board-restored.db &&
+  sqlite3 board-restored.db "DELETE FROM sessions; SELECT count(*) FROM posts;"
+```
+
+Never copy a backup over `board.db`, or delete the `board.db-wal` file next to it: that can hold the newest posts. In [Docker](/docs/guides/node/#in-docker), run the commands in a container that has the volume. Your current folder is `/backup` there, so use `/backup/backup.db` for the backup:
+
+```sh
+docker run --rm -it -v feedback-data:/data -v "$PWD":/backup -w /data alpine sh -c "apk add sqlite && sh"
 ```
 
 ### Turso
@@ -70,20 +83,22 @@ rm -f board.db-wal board.db-shm && cp backup.db board.db
 turso db shell lantern-feedback .dump > backup.sql
 
 # Restore
-turso db create lantern-feedback-restored
-turso db shell lantern-feedback-restored < backup.sql
+turso db create lantern-feedback-restored &&
+  turso db shell lantern-feedback-restored < backup.sql &&
+  turso db shell lantern-feedback-restored "DELETE FROM sessions; SELECT count(*) FROM posts;"
 ```
 
 ### Postgres
 
-Use `pg_dump` from the server's version or later, and a direct address, not a pooler's:
+Use `pg_dump` from the server's version or later, and a direct address, not a pooler's. `NEW_DATABASE_URL` is a new, empty database:
 
 ```sh
 # Back up
 pg_dump --format=custom --no-owner --no-privileges --file=board.dump "$DATABASE_URL"
 
 # Restore
-pg_restore --no-owner --no-privileges --exit-on-error --dbname="$NEW_DATABASE_URL" board.dump
+pg_restore --no-owner --no-privileges --exit-on-error --dbname="$NEW_DATABASE_URL" board.dump &&
+  psql "$NEW_DATABASE_URL" -c "DELETE FROM sessions" -c "SELECT count(*) FROM posts"
 ```
 
 ### Uploaded images
@@ -100,16 +115,74 @@ aws s3 sync images s3://lantern-feedback-images --endpoint-url "$S3_ENDPOINT"
 
 Keep the file names, because the database finds each image by its name, and keep the bucket private.
 
-### Before you switch to the restored database
+**Vercel Blob has no backup steps here**, because `aws s3 sync` can't read it. Restoring the database alone still shows the images whose files are in the store. A file that's gone from the store can't come back, unless you made your own copy of it.
 
-Sign everyone out, so sessions that had ended don't come back:
+## Restore a backup
 
-```sql
-DELETE FROM sessions;
+Restore only when the data itself is damaged. Everything posted since the backup stays behind in the old database. The steps never change that database, so you can go back to it.
+
+1. **[Close the board](#close-the-board-to-visitors)** to visitors, so nobody posts to the old database or sees someone you erased.
+2. **Restore into a new database** with the commands above, the images first if their files were lost. The last command signs everyone out, so sessions that had ended don't come back, and prints the number of posts. **No number? Stop.** The restore failed, and the old database is as it was. Check the backup's name, and that the new database is new and empty.
+3. If you use [app details](/docs/guides/feedback-drafts/#who-can-read-the-details-and-for-how-long), delete the expired ones from the new database, as that page says.
+4. **Switch the board to the new database**, still closed. This also applies any migration the backup is missing:
+
+   | Where the board runs | Do this                                                                                                          |
+   | -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+   | Cloudflare           | Put the new `database_name` and `database_id` in `wrangler.jsonc`, then `pnpm run deploy`                        |
+   | Node                 | Set `DATABASE_URL` to the new database, such as `file:board-restored.db`. Run `pnpm run migrate`, then start it  |
+   | Vercel               | Change `DATABASE_URL`, and Turso's `DATABASE_AUTH_TOKEN`, in the project's settings, then `vercel deploy --prod` |
+
+5. **Erase people again.** If your app [erases people](/docs/guides/erase-person/), call `erasePerson` for everyone erased since the backup was made, until every call returns. The board keeps no list of them, so your app needs one. Don't do this before step 4: the calls would reach the old database, where these people are already gone, and return as if all was well.
+6. **Open the board**: undo the change from step 1 and deploy. Point your next backup at the new database too.
+
+**Check:** `pnpm exec cherami check <board url>` has no `FAIL`, and the newest post from the backup and its images show on the board.
+
+### Close the board to visitors
+
+Change the file that starts the board, and deploy it. Everyone then gets "Back soon" with status 503, and only the route `erasePerson` calls still works. For a board on a path, use the whole path, such as `/feedback/erase-person`.
+
+On Cloudflare:
+
+```ts title="src/worker.ts"
+import { createWorker, type Env } from "cherami";
+import config from "../cherami.config";
+
+const board = createWorker(config);
+
+export default {
+  fetch(request, env, ctx) {
+    if (new URL(request.url).pathname === "/erase-person") return board.fetch!(request, env, ctx);
+    return new Response("Back soon", { status: 503 });
+  },
+} satisfies ExportedHandler<Env>;
 ```
 
-If you use [app details](/docs/guides/feedback-drafts/), also delete the ones that have expired, as that page says.
+If the board runs [in your app's Worker](/docs/guides/own-worker/), do the same where you call `board.fetch`.
 
-From the next release, if your app [erases people](/docs/guides/erase-person/#copies-the-board-cant-reach), call `erasePerson` again for everyone erased since the backup was made.
+On Vercel, rename the default export and add a new one:
 
-**Check:** `pnpm exec cherami check <board url>` has no `FAIL`, and a recent post and its images show on the board.
+```ts title="apps/feedback/api/board.ts"
+const board = createFunction({ config, database });
+
+export default {
+  fetch(request: Request) {
+    if (new URL(request.url).pathname === "/erase-person") return board.fetch(request);
+    return new Response("Back soon", { status: 503 });
+  },
+};
+```
+
+On Node, add this right after `serve`:
+
+```ts title="server.ts"
+import type { RequestListener } from "node:http";
+
+const [answer] = board.server.listeners("request") as RequestListener[];
+board.server.removeAllListeners("request");
+board.server.on("request", (request, response) => {
+  if (request.url === "/erase-person") answer(request, response);
+  else response.writeHead(503).end("Back soon");
+});
+```
+
+**Check:** the board's address says "Back soon".

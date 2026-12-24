@@ -23,7 +23,7 @@ You need Node 22.18 or later, pnpm 10, the Vercel CLI, an [OpenID Connect provid
 mkdir -p apps/feedback && cd apps/feedback
 pnpm init
 pnpm pkg set type=module
-pnpm add github:woostack-labs/cherami#v0.9.0 @vercel/functions @libsql/client
+pnpm add github:woostack-labs/cherami#v0.10.0 @vercel/functions @libsql/client
 ```
 
 For Postgres, install `pg` instead of `@libsql/client`. Put `public` and `.vercel` in `.gitignore`.

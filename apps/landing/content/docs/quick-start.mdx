@@ -27,7 +27,7 @@ You need Node 22.18 or later, pnpm 10, Docker running, `openssl`, and ports 8787
 mkdir feedback && cd feedback
 pnpm init
 pnpm pkg set type=module
-pnpm add github:woostack-labs/cherami#v0.9.0
+pnpm add github:woostack-labs/cherami#v0.10.0
 pnpm add -D wrangler
 pnpm exec cherami init --name Lantern --url https://localhost:8787 \
   --app-url https://lantern.example --no-sign-in --yes
@@ -116,12 +116,6 @@ export default defineConfig({
     approvedSubjects: ["9f1c2f4e-6d0b-4c55-9a53-0c6f0a7b1e01"],
   },
 });
-```
-
-In `wrangler.jsonc`, add this line under `compatibility_date`. The board refuses redirects when it talks to the provider, and Workers needs the flag for that:
-
-```jsonc title="wrangler.jsonc"
-  "compatibility_flags": ["fetch_redirect_error"],
 ```
 
 Give the board its client secret, in a file git ignores, and make `pnpm dev` use the certificate:

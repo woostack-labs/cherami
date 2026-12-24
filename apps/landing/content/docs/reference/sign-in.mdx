@@ -23,14 +23,14 @@ Every way of signing in ends in the same kind of session.
 
 ## What the board stores
 
-| For each                                                               | It stores                                                                                                  |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Person                                                                 | Their ID (your app's, or the provider's issuer and `sub`) and display name                                 |
-| Session                                                                | The cookie's hash, the person and the expiry                                                               |
-| Used token                                                             | Its ID, until it would have expired                                                                        |
-| OpenID Connect sign-in                                                 | Its state, for 10 minutes or until it's used                                                               |
-| Address, for rate limits                                               | A SHA-256 hash, never the address                                                                          |
-| Person you [erased](/docs/guides/erase-person/), from the next release | A hash of their user ID, for two and a half minutes and then until the next sign-in or change on the board |
+| For each                                                      | It stores                                                                                                  |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Person                                                        | Their ID (your app's, or the provider's issuer and `sub`) and display name                                 |
+| Session                                                       | The cookie's hash, the person and the expiry                                                               |
+| Used token                                                    | Its ID, until it would have expired                                                                        |
+| OpenID Connect sign-in                                        | Its state, for 10 minutes or until it's used                                                               |
+| Address, for rate limits                                      | A SHA-256 hash, never the address                                                                          |
+| Person you [erased](/docs/guides/erase-person/), from v0.10.0 | A hash of their user ID, for two and a half minutes and then until the next sign-in or change on the board |
 
 Any other claim, such as an email address, is ignored. Names refresh at each sign-in. `cherami check` with the secret leaves its test user's ID and name.
 

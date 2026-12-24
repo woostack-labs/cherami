@@ -20,7 +20,6 @@ The board's log has the reason: `pnpm dev` prints it, `pnpm exec wrangler tail` 
 A failed sign-in logs one line with the step and a code, such as `cherami: sign-in unavailable (exchange: OAUTH_RESPONSE_BODY_ERROR)`:
 
 - **`discovery`**: the board can't reach the provider, or refuses its settings.
-  - On Cloudflare, `no error code` usually means `wrangler.jsonc` lacks `"compatibility_flags": ["fetch_redirect_error"]`.
   - Check that the discovery document has exactly your `issuer`, and lists `S256` in `code_challenge_methods_supported`.
   - Its authorization, token and key addresses must be on the issuer's origin or in `endpointOrigins`.
   - With the [quick start](/docs/quick-start/), check that Keycloak is running and its certificate hasn't expired.
@@ -82,7 +81,7 @@ pnpm exec cherami check https://feedback.lantern.example
 - `already used`: a token works once. Someone reloaded or reopened its address.
 - `a launch token can't be used as a handoff token` or `not a sign-in token`: your sign-in route must use `signInHandler`, `handoffRedirect` or `mintHandoffToken`.
 
-**From the next release**
+**From v0.10.0**
 
 - `an erase token can't sign anyone in`: the token came from `erasePerson`, which is only for [erasing a person](/docs/guides/erase-person/).
 - `it was issued before the person was erased`: your app erased this person after it made the link. A new sign-in works.
