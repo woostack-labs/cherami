@@ -102,6 +102,8 @@ echo "BOARD_OIDC_CLIENT_SECRET=local-only-secret" > .dev.vars
 NODE_EXTRA_CA_CERTS=local/cert.pem pnpm dev
 ```
 
+Use that whole last line every time you start the board: with only `pnpm dev`, it doesn't trust Keycloak, and nobody can sign in.
+
 Say yes if Wrangler asks to apply the migrations, and wait for `Ready on https://localhost:8787`. Then:
 
 1. Open [https://localhost:8787](https://localhost:8787). Your browser warns you about the certificate, because it was made on your computer. Continue past the warning here, and once more for Keycloak. Only do this for `localhost`.
