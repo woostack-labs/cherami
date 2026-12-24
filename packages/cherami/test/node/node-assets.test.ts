@@ -84,14 +84,17 @@ describe("cherami/node static files", () => {
 
   it.each(PATHS)("serves %s as Workers static assets do", async (path) => {
     const workers = await mf.dispatchFetch(`http://localhost${path}`, { redirect: "manual" });
+    // Read at once: garbage collection can cancel a body that a dispatchFetch response still holds unread.
+    const body = await workers.text();
     const node = await assets.fetch(new Request(`http://localhost${path}`, { redirect: "manual" }));
-    expect(seen(node, await node.text())).toEqual(seen(workers as unknown as Response, await workers.text()));
+    expect(seen(node, await node.text())).toEqual(seen(workers as unknown as Response, body));
   });
 
   it.each(["POST", "HEAD"])("answers %s as Workers static assets do", async (method) => {
     const workers = await mf.dispatchFetch("http://localhost/brand/theme.css", { method });
+    const body = await workers.text();
     const node = await assets.fetch(new Request("http://localhost/brand/theme.css", { method }));
-    expect(seen(node, await node.text())).toEqual(seen(workers as unknown as Response, await workers.text()));
+    expect(seen(node, await node.text())).toEqual(seen(workers as unknown as Response, body));
   });
 
   it("answers a matching ETag with 304, as Workers does", async () => {

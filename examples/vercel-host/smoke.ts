@@ -67,10 +67,6 @@ async function checkStaticFiles(basePath: string) {
     // the files' bodies and cache headers are the same.
     const pages = ["/posts/12", "/index.html", "/index", "/brand", "/assets/missing.js", "/brand/missing.png"];
     for (const path of [...files, ...pages]) {
-      const [vercel, workers] = await Promise.all([
-        fetch(`${server}${basePath}${path}`, { redirect: "manual" }),
-        miniflare.dispatchFetch(`http://localhost${path}`, { redirect: "manual" }),
-      ]);
       const seen = async (response: Pick<Response, "status" | "headers" | "text">, base: string) => {
         const location = response.headers.get("location");
         const body = await response.text();
@@ -81,10 +77,15 @@ async function checkStaticFiles(basePath: string) {
           ...(pages.includes(path) ? [] : [response.headers.get("cache-control"), body]),
         ]);
       };
-      check(
-        (await seen(vercel, "")) === (await seen(workers as unknown as Response, basePath)),
-        `${basePath}${path} as on Workers`,
-      );
+      // Each body is read as soon as its response arrives: garbage collection can cancel one that a
+      // dispatchFetch response still holds unread.
+      const [vercel, workers] = await Promise.all([
+        fetch(`${server}${basePath}${path}`, { redirect: "manual" }).then((response) => seen(response, "")),
+        miniflare
+          .dispatchFetch(`http://localhost${path}`, { redirect: "manual" })
+          .then((response) => seen(response as unknown as Response, basePath)),
+      ]);
+      check(vercel === workers, `${basePath}${path} as on Workers`);
     }
     const fallback = await fetch(`${server}${basePath}/assets/missing.js`);
     check(fallback.headers.get("cache-control") === "no-cache", "the routes keep the function's own cache header");
