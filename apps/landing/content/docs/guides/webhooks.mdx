@@ -124,7 +124,7 @@ Every request carries three headers: `webhook-id`, `webhook-timestamp` (seconds 
 
 It checks the headers before it reads the body, signs the body once, and compares that signature in constant time with at most the first 10 entries in `webhook-signature`, so a forged request costs your server no more than a real one.
 
-Pass the request as it arrived: the signature covers the exact body, so don't parse and re-serialize it first. A secret that isn't `whsec_` and base64 with at least 24 bytes throws a `TypeError`, "cherami/host: the webhook secret must be `whsec_` and base64, with at least 24 bytes".
+Pass the request as it arrived: the signature covers the exact body, so don't parse and re-serialize it first. If something read the body before `verifyWebhook`, it throws a `TypeError`, "cherami/host: the webhook request's body was already read". A secret that isn't `whsec_` and base64 with at least 24 bytes throws a `TypeError`, "cherami/host: the webhook secret must be `whsec_` and base64, with at least 24 bytes".
 
 `verifyWebhook` runs anywhere with Web Crypto: Workers, Node 22, Vercel, Deno and Bun. In another language, use a [Standard Webhooks library](https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries) with the same secret.
 
