@@ -108,15 +108,20 @@ pg_restore --no-owner --no-privileges --exit-on-error --dbname="$NEW_DATABASE_UR
 
 ### Uploaded images
 
-The database doesn't hold image files. Copy the bucket at the same time. This works for R2 and any S3-compatible bucket:
+The database doesn't hold image files. Copy the bucket right after each database backup, into a new folder, and keep the two together. This works for R2 and any S3-compatible bucket:
 
 ```sh
-# Back up
-aws s3 sync s3://lantern-feedback-images images --endpoint-url "$S3_ENDPOINT"
+# Back up. If the folder is already there, this stops
+mkdir backup-2026-12-24 &&
+  aws s3 sync s3://lantern-feedback-images backup-2026-12-24/images --endpoint-url "$S3_ENDPOINT"
 
 # Restore
-aws s3 sync images s3://lantern-feedback-images --endpoint-url "$S3_ENDPOINT"
+aws s3 sync backup-2026-12-24/images s3://lantern-feedback-images --endpoint-url "$S3_ENDPOINT"
 ```
+
+**Never reuse a folder.** `aws s3 sync` doesn't delete files from it, so it would keep the pictures of people erased since the last backup. A restore would put them back in your storage, where no erase finds them.
+
+Even with a new folder, a restore can bring back a few pictures the database has no record of, such as one posted between the two copies. [Find and delete them](/docs/guides/erase-person/#image-files-it-can-leave-behind) once the restore is done.
 
 Keep the file names, because the database finds each image by its name, and keep the bucket private.
 
@@ -124,7 +129,7 @@ Keep the file names, because the database finds each image by its name, and keep
 
 ## Restore a backup
 
-Restore only when the data itself is damaged. Everything posted since the backup stays behind in the old database. The steps never change that database, so you can go back to it.
+Restore only when the data itself is damaged. Everything posted since the backup stays behind in the old database. The steps never change that database, so you can go back to it until you delete it in the last step.
 
 1. **[Close the board](#close-the-board-to-visitors)** to visitors, so nobody posts to the old database or sees someone you erased.
 2. **Restore into a new database** with the commands above, the images first if their files were lost. The last command signs everyone out, so sessions that had ended don't come back, and prints the number of posts. **No number? Stop.** The restore failed, and the old database is as it was. Check the backup's name, and that the new database is new and empty.
@@ -139,6 +144,9 @@ Restore only when the data itself is damaged. Everything posted since the backup
 
 5. **Erase people again.** If your app [erases people](/docs/guides/erase-person/), call `erasePerson` for everyone erased since the backup was made, until every call returns. The board keeps no list of them, so your app needs one. Don't do this before step 4: the calls would reach the old database, where these people are already gone, and return as if all was well.
 6. **Open the board**: undo the change from step 1 and deploy. Point your next backup at the new database too.
+7. **Delete the old database** once the new one has proven itself, for a SQLite file with its `-wal` and `-shm` files. Then [delete image files without a record](/docs/guides/erase-person/#image-files-it-can-leave-behind).
+
+**An erase made after the switch misses the old database.** If you go back to it, everyone erased since the switch is back too. Close the board first, switch, and repeat every one of those erases before you open it.
 
 **Check:** `pnpm exec cherami check <board url>` has no `FAIL`, and the newest post from the backup and its images show on the board.
 
@@ -189,5 +197,7 @@ board.server.on("request", (request, response) => {
   else response.writeHead(503).end("Back soon");
 });
 ```
+
+If your host checks `/api/health`, pause that check first: the closed board answers it with 503 too, so the host may refuse or restart it.
 
 **Check:** the board's address says "Back soon".

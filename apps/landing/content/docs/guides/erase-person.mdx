@@ -44,6 +44,8 @@ When it returns, everything the board has a record of is gone. [Some image files
 
 The hash stops a sign-in link made before the erase from bringing the person back. It's kept for two and a half minutes, then deleted the next time anyone signs in or changes something on the board. An ID that's easy to guess, such as a number or an email address, can be worked out from it.
 
+**Going back to an older version?** First read [what to do about erased people](#copies-the-board-cant-reach).
+
 Someone who signs in later with a new link starts as a new person. If your server's clock is behind the board's, new links are refused until it passes the time of the erase.
 
 ## Copies the board can't reach
@@ -54,11 +56,12 @@ Someone who signs in later with a new link starts as a new person. If your serve
 
 ## Image files it can leave behind
 
-An erase can't find an image file that has no record. The board never shows such a file, but it stays in your storage. It happens in three cases:
+An erase can't find an image file that has no record. The board never shows such a file, but it stays in your storage. It happens in four cases:
 
 - **An upload was cut off on v0.9.0 or older**, however long ago. Those versions stored the file before its record.
 - **An upload was under way at the moment of the erase and never finished**, because it was cut off, or the database or file storage failed.
 - **You restored an older database.** The files of images posted since that backup are still in your storage, but the restored database has no record of them.
+- **You restored images from a backup.** The copy can hold pictures of people who were erased before the database backup, if its folder was [used for an earlier backup](/docs/guides/upgrade/#uploaded-images), and pictures posted after the database backup. If you restore only the images, it also brings back those of everyone erased since.
 
 To find them, in this order:
 
@@ -68,7 +71,7 @@ To find them, in this order:
 
 The order matters: a new upload adds its row before its file, so every file you listed that's in use has a row by the time you look.
 
-You can delete a file with no row: the board can't use it. Nothing says whose it was. If the storage holds anything else, such as another board's images, those files have no row here either, so leave them alone.
+You can delete a file with no row: the board can't use it. Nothing says whose it was. If the storage holds anything else, such as another board's images, those files have no row here either, so leave them alone. After a restore, delete the old database first: until then you may go back to it, and it still needs its files.
 
 ## If it throws
 
