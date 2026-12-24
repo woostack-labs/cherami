@@ -4,6 +4,10 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Fixed
+
+- **OpenID Connect sign-in works on Cloudflare boards made by `cherami init`.** On 0.9.0 it couldn't reach any provider there: the board's log said `sign-in unavailable (discovery: no error code)`. If you added the `fetch_redirect_error` compatibility flag to work around it, you no longer need it; it does no harm. Boards on Node and Vercel weren't affected. ([#109](https://github.com/woostack-labs/cherami/issues/109))
+
 ### Added
 
 - **Erase a person from the board.** `erasePerson` in `cherami/host`, called on your app's server with the person's user ID, deletes their posts with everything on them, votes, comments, images, sessions and user record. Moderation they did on other people's posts stays, shown as by Admin. It needs signed handoffs, and there's no button for it on the board. See [Erase a person](https://landing.cher-ami.workers.dev/docs/guides/erase-person/).
