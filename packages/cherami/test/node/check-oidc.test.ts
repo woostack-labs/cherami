@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { createClient, type Client } from "@libsql/client";
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkBoard, PROBLEMS, type CheckOptions } from "../../src/cli/check";
-import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import type { CheramiConfig } from "../../src/config/types";
 import { createHandler } from "../../src/worker/handler";
-import { libsqlDatabase } from "../../src/worker/libsql";
 import { OIDC_BOARD, OIDC_ELSEWHERE, OIDC_ISSUER } from "../fixtures/oidc-board";
 import { fixtureIssuer } from "../fixtures/oidc-issuer";
+import { migratedLibsql } from "./shared";
 
 const { url, callback, clientId, secret } = OIDC_BOARD;
 const board = (oidc: Partial<NonNullable<CheramiConfig["oidc"]>> = {}): CheramiConfig => ({
@@ -28,10 +26,7 @@ const board = (oidc: Partial<NonNullable<CheramiConfig["oidc"]>> = {}): CheramiC
 });
 const DISCOVERY = "/.well-known/openid-configuration";
 
-let clients: Client[] = [];
 afterEach(() => {
-  for (const client of clients) client.close();
-  clients = [];
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -49,12 +44,10 @@ interface Setup {
 
 /** Checks a board with `config`, and what the provider got. */
 async function run({ config = board(), metadata = {}, answers = {}, keys, options }: Setup = {}) {
-  const client = createClient({ url: ":memory:" });
-  clients.push(client);
-  await migrate(libsqlTarget(client), "src/worker/d1/migrations");
+  const { client, db } = await migratedLibsql();
   const shell = "<!doctype html><html><head></head><body></body></html>";
   const handler = createHandler(config, {
-    database: libsqlDatabase(client),
+    database: db,
     assets: { fetch: async () => new Response(shell, { headers: { "content-type": "text/html" } }) },
     env: { BOARD_OIDC_CLIENT_SECRET: secret },
   });

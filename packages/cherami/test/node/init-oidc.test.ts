@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { createClient } from "@libsql/client";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../../src/cli/build";
 import { collectAnswers, type InitOptions } from "../../src/cli/init";
-import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import { createHandler } from "../../src/worker/handler";
-import { libsqlDatabase } from "../../src/worker/libsql";
 import { OIDC_BOARD, OIDC_ISSUER } from "../fixtures/oidc-board";
 import { fixtureIssuer } from "../fixtures/oidc-issuer";
 import { initFolder, OIDC_INIT } from "../fixtures/init-oidc";
+import { migratedLibsql } from "./shared";
 
 const { url, callback, clientId, secret } = OIDC_BOARD;
 const answer = (options: Partial<InitOptions>) =>
@@ -42,11 +40,8 @@ describe("cherami init with OpenID Connect", () => {
 
     it(`writes a ${mode} board that signs people in on Node`, async () => {
       const { dir } = await folder(mode, "options");
-      const sql = createClient({ url: ":memory:" });
-      undo.push(() => sql.close());
-      await migrate(libsqlTarget(sql), "src/worker/d1/migrations");
       const board = createHandler(await loadConfig(join(dir, "cherami.config.ts")), {
-        database: libsqlDatabase(sql),
+        database: (await migratedLibsql()).db,
         assets: { fetch: async () => new Response("home") },
         env: { BOARD_OIDC_CLIENT_SECRET: secret },
       });

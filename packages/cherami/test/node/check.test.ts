@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { createClient, type Client } from "@libsql/client";
+import type { Client } from "@libsql/client";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -15,19 +15,14 @@ import type { CheramiConfig } from "../../src/config/types";
 import { checkReturnTo, handoffRedirect, isNoPrompt, publicJwks, signInHandler } from "../../src/host";
 import { serve, type BoardServer } from "../../src/node";
 import { createHandler } from "../../src/worker/handler";
-import { libsqlDatabase } from "../../src/worker/libsql";
+import { clientFolder, emptyLibsql } from "./shared";
 
 const SECRET = "lantern-check-secret-0123456789-abcdefghij";
 const LANTERN = "https://accounts.lantern.example";
 const SHELL = "<!doctype html><html><head><title>Feedback</title></head><body></body></html>";
 const assets = { fetch: async () => new Response(SHELL, { headers: { "content-type": "text/html" } }) };
 
-let clients: Client[] = [];
-afterEach(() => {
-  for (const client of clients) client.close();
-  clients = [];
-  vi.restoreAllMocks();
-});
+afterEach(() => vi.restoreAllMocks());
 
 const boardConfig = (url: string, host: Partial<NonNullable<CheramiConfig["host"]>> = {}): CheramiConfig => ({
   url,
@@ -36,8 +31,7 @@ const boardConfig = (url: string, host: Partial<NonNullable<CheramiConfig["host"
 });
 
 async function database(migrated: boolean | "without-0007" = true) {
-  const client = createClient({ url: ":memory:" });
-  clients.push(client);
+  const { client, db } = emptyLibsql();
   const target = libsqlTarget(client);
   if (migrated)
     await migrate(
@@ -48,7 +42,7 @@ async function database(migrated: boolean | "without-0007" = true) {
       },
       "src/worker/d1/migrations",
     );
-  return { client, db: libsqlDatabase(client) };
+  return { client, db };
 }
 
 /** Lantern's sign-in route: signInHandler for the board, and nobody signed in to Lantern. */
@@ -403,9 +397,7 @@ describe("cherami check", () => {
 describe("cherami check, the command", () => {
   let board: BoardServer | undefined;
   let lantern: Server | undefined;
-  const folders: string[] = [];
   afterEach(async () => {
-    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
     await board?.close();
     lantern?.close();
     board = lantern = undefined;
@@ -427,13 +419,10 @@ describe("cherami check, the command", () => {
     const url = `http://127.0.0.1:${port}`;
     const route = lanternFor(url);
     const config = { url, name: "Lantern", host: { signInUrl: `${lanternUrl}/sign-in?return_to={returnTo}` } };
-    const files = mkdtempSync(join(tmpdir(), "cherami-check-board-"));
-    folders.push(files);
-    writeFileSync(join(files, "index.html"), SHELL);
     board = await serve({
       config,
       database: (await database()).db,
-      assets: files,
+      assets: clientFolder(),
       port,
       hostname: "127.0.0.1",
       secret: SECRET,

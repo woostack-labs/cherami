@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { createClient, type Client } from "@libsql/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { libsqlTarget, migrate } from "../../src/cli/migrate";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createHandler, type BoardHandler } from "../../src/worker/handler";
-import { libsqlDatabase } from "../../src/worker/libsql";
+import { migratedLibsql } from "./shared";
 
 const BOARD = "https://feedback.example.com";
 const CHUNK = 16 * 1024;
-let client: Client;
 let handler: BoardHandler;
 let cookie = "";
 
@@ -23,12 +20,10 @@ const send = (method: string, path: string, body: BodyInit) =>
   );
 
 beforeAll(async () => {
-  client = createClient({ url: ":memory:" });
-  await migrate(libsqlTarget(client), "src/worker/d1/migrations");
   handler = createHandler(
     { url: BOARD, name: "Example", comments: "signed-in" },
     {
-      database: libsqlDatabase(client),
+      database: (await migratedLibsql()).db,
       auth: {
         verifyHandoff: async (credential, now) => ({
           user: { hostUserId: credential, displayName: credential },
@@ -47,7 +42,6 @@ beforeAll(async () => {
   await send("POST", "/api/posts", JSON.stringify({ title: "First" }));
   await send("POST", "/api/posts/1/comments", JSON.stringify({ body: "First" }));
 });
-afterAll(() => client.close());
 
 /** A body of 1 MB in chunks, so with no Content-Length, and how much of it was read. */
 function streamed() {

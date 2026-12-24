@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { createClient, type Client } from "@libsql/client";
-import { Client as PgClient, Pool } from "pg";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import demo from "../../../../examples/demo-host/cherami.config";
-import { libsqlTarget, migrate, postgresTarget } from "../../src/cli/migrate";
 import type { AuthAdapter } from "../../src/worker/auth";
 import type { Database } from "../../src/worker/database";
 import { createHandler } from "../../src/worker/handler";
-import { libsqlDatabase } from "../../src/worker/libsql";
 import { postgresDatabase } from "../../src/worker/postgres";
 import { parseModerationInput, parsePostInput, queryWords, type PostDetail } from "../../src/worker/posts";
-import { createDatabase, POSTGRES_URL } from "./postgres";
+import { POSTGRES_URL } from "./postgres";
+import { migratedLibsql, migratedPostgres } from "./shared";
 
 // The demo board has images on; these tests turn them off, with no storage (image-storage.test.ts has them).
 const example = { ...demo, images: false };
@@ -102,31 +99,13 @@ async function nulRoundTrip(database: Database) {
 }
 
 describe("NUL through the API", () => {
-  let client: Client | undefined;
-  afterAll(() => client?.close());
-
   it("is dropped on create, edit and search on libSQL", async () => {
-    client = createClient({ url: ":memory:" });
-    await migrate(libsqlTarget(client), "src/worker/d1/migrations");
-    await expect(nulRoundTrip(libsqlDatabase(client))).resolves.toBeUndefined();
+    await expect(nulRoundTrip((await migratedLibsql()).db)).resolves.toBeUndefined();
   });
 
   describe.skipIf(!POSTGRES_URL)("on Postgres", () => {
-    let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
-    let pool: Pool | undefined;
-    afterAll(async () => {
-      await pool?.end();
-      await database?.drop();
-    });
-
     it("is dropped on create, edit and search, with no 500", async () => {
-      database = await createDatabase();
-      pool = new Pool({ connectionString: database.url });
-      const migrator = new PgClient({ connectionString: database.url });
-      await migrator.connect();
-      await migrate(postgresTarget(migrator), "src/worker/postgres/migrations");
-      await migrator.end();
-      await expect(nulRoundTrip(postgresDatabase(pool))).resolves.toBeUndefined();
+      await expect(nulRoundTrip(postgresDatabase(await migratedPostgres()))).resolves.toBeUndefined();
     });
   });
 });

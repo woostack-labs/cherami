@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { createClient, type Client } from "@libsql/client";
 import { once } from "node:events";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -9,13 +8,12 @@ import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import demo from "../../../../examples/demo-host/cherami.config";
 import { buildBoard } from "../../src/cli/build";
-import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import { serve, type BoardServer } from "../../src/node";
 import type { Database } from "../../src/worker/database";
 import { mintHandoffToken } from "../../src/host";
 import { createHandler } from "../../src/worker/handler";
-import { libsqlDatabase } from "../../src/worker/libsql";
 import { sha256 } from "../../src/worker/session";
+import { emptyLibsql, migratedLibsql } from "./shared";
 
 // The demo board has images on; these tests turn them off, with no storage (image-storage.test.ts has them).
 const example = { ...demo, images: false };
@@ -25,7 +23,6 @@ const ORIGIN = example.origin!;
 const SECRET = "lantern-test-secret-0123456789-abcdefghij";
 const tmp = mkdtempSync(join(tmpdir(), "cherami-node-"));
 const out = join(tmp, "client");
-let client: Client;
 let board: BoardServer | undefined;
 
 beforeAll(async () => {
@@ -47,7 +44,6 @@ beforeAll(async () => {
 afterEach(async () => {
   await board?.close();
   board = undefined;
-  client?.close();
   vi.restoreAllMocks();
 });
 afterAll(() => {
@@ -55,16 +51,10 @@ afterAll(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-async function migrated() {
-  client = createClient({ url: ":memory:" });
-  await migrate(libsqlTarget(client), "src/worker/d1/migrations");
-  return libsqlDatabase(client);
-}
-
 const start = async (options: Partial<Parameters<typeof serve>[0]> = {}) =>
   (board = await serve({
     config: example,
-    database: await migrated(),
+    database: (await migratedLibsql()).db,
     assets: out,
     port: 0,
     hostname: "127.0.0.1",
@@ -131,12 +121,11 @@ describe("cherami/node", () => {
       ...db,
       countRequest: (key, ...rest) => (keys.push(key), db.countRequest(key, ...rest)),
     });
-    let { url } = await start({ database: counting(await migrated()) });
+    let { url } = await start({ database: counting((await migratedLibsql()).db) });
     await fetch(initialize(url));
     expect(keys.pop()).toBe(`mcp:60000:${await sha256("cherami 127.0.0.1")}`);
     await board!.close();
-    client.close();
-    ({ url } = await start({ database: counting(await migrated()), clientIpHeader: "X-Forwarded-For" }));
+    ({ url } = await start({ database: counting((await migratedLibsql()).db), clientIpHeader: "X-Forwarded-For" }));
     const request = initialize(url);
     request.headers.set("x-forwarded-for", "198.51.100.7, 203.0.113.9");
     await fetch(request);
@@ -144,8 +133,8 @@ describe("cherami/node", () => {
   });
 
   it("applies no migrations when it starts", async () => {
-    client = createClient({ url: ":memory:" });
-    board = await serve({ config: example, database: libsqlDatabase(client), assets: out, port: 0 });
+    const { client, db } = emptyLibsql();
+    board = await serve({ config: example, database: db, assets: out, port: 0 });
     const rows = await client.execute("SELECT name FROM sqlite_master WHERE type = 'table'");
     expect(rows.rows).toEqual([]);
   });
@@ -189,7 +178,7 @@ describe("createHandler without waitUntil", () => {
   const assets = { fetch: async () => new Response("not found", { status: 404 }) };
 
   it("prunes after a write, logs a failure, and never fails or holds the response", async () => {
-    const db = await migrated();
+    const { db } = await migratedLibsql();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const failing = createHandler(example, {
       database: {
@@ -213,7 +202,7 @@ describe("createHandler without waitUntil", () => {
   });
 
   it("hands the pruning to the platform's waitUntil when it has one", async () => {
-    const db = await migrated();
+    const { db } = await migratedLibsql();
     const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
     const handler = createHandler(example, { database: db, assets, secret: SECRET });
     expect((await handler(initialize(ORIGIN), { waitUntil })).status).toBe(200);
