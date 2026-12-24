@@ -5,11 +5,11 @@ description: Move a board to a newer release, go back to an older one, and back 
 
 ```sh
 pnpm exec cherami upgrade   # installs the newest release and prints what changed
-pnpm dev                    # applies the migrations locally, to try it
+pnpm dev                    # applies the migrations to your local board, to try it
 pnpm run deploy             # applies them to the real database, then deploys
 ```
 
-Read what `cherami upgrade` prints before you go on, especially breaking changes. It never applies migrations or deploys.
+Read what `cherami upgrade` prints before you go on, especially breaking changes. It never applies migrations or deploys. If `pnpm dev` can't sign you in, [give the local board its own settings](/docs/guides/cloudflare/#1-keep-the-local-board).
 
 **Always apply the migrations before the new version starts.** It's safe to run them when there's nothing new.
 
@@ -110,6 +110,6 @@ DELETE FROM sessions;
 
 If you use [app details](/docs/guides/feedback-drafts/), also delete the ones that have expired, as that page says.
 
-From the next release, if your app [erases people](/docs/guides/erase-person/#copies-the-board-cant-reach), erase everyone again who was erased since the backup was made.
+From the next release, if your app [erases people](/docs/guides/erase-person/#copies-the-board-cant-reach), call `erasePerson` again for everyone erased since the backup was made.
 
 **Check:** `pnpm exec cherami check <board url>` has no `FAIL`, and a recent post and its images show on the board.

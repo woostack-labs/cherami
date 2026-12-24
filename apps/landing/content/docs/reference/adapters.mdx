@@ -6,7 +6,7 @@ description: The interfaces for a board's data, files and sign-in, the built-in 
 <Layers
   title="What the board needs, and what can provide it"
   rows={[
-    ["createWorker, serve, createFunction"],
+    [["Your board", "createWorker, serve or createFunction"]],
     [
       ["Data", "D1, SQLite, Turso, Postgres"],
       ["Files", "R2, S3, Vercel Blob"],
@@ -102,7 +102,7 @@ Times are milliseconds since 1970. The board decides who may do what, so an adap
 | `moderatePost(id, actorId, change, now)`    | `PostDetail` or null           | Saves an admin's change and one record for each field that changed, in one transaction.                                                          |
 | `setVote(postId, userId, voted, now)`       | `{ voted, voteCount }` or null | Sets a vote. Null for a hidden or missing post.                                                                                                  |
 | `upsertUser(user, now)`                     | `number`                       | Saves the person or updates their name. Returns the board's own ID for them.                                                                     |
-| `useHandoff(tokenId, expiresAt)`            | `boolean`                      | Remembers a token's ID. False when it was used before, also when two requests arrive together.                                                   |
+| `useHandoff(tokenId, expiresAt)`            | `boolean`                      | Remembers a token's ID. False when it was used before, even when two requests arrive together.                                                   |
 | `createSession(session, now)`               |                                | Saves `{ idHash, userId, expiresAt }`.                                                                                                           |
 | `findSession(idHash, now)`                  | `SessionRecord` or null        | A session that hasn't expired, with its user                                                                                                     |
 | `extendSession(idHash, expiresAt)`          |                                | Moves its expiry                                                                                                                                 |
@@ -162,7 +162,7 @@ For boards with `comments`:
 | `list(postId, { cursor, limit, includeHidden })`    | Returns `{ comments, nextCursor, count }`, oldest first. `count` leaves out hidden ones.                                                                         |
 | `events(postId, { after, upTo, includeAdminOnly })` | Returns the post's changes in that time, oldest first, up to `TIMELINE_EVENTS_MAX` (500), with lasting IDs. Only `PUBLIC_EVENT_KINDS` unless `includeAdminOnly`. |
 | `postState(postId)`                                 | Returns `{ authorId, hidden, locked }` or null.                                                                                                                  |
-| `find(id)`                                          | Returns a comment, also a hidden one, or null.                                                                                                                   |
+| `find(id)`                                          | Returns a comment, even a hidden one, or null.                                                                                                                   |
 | `add(postId, authorId, body, now)`                  | Adds 1 to 2,000 characters. Null, and nothing saved, when the post is hidden, locked or missing at that moment.                                                  |
 | `delete(id, authorId)`                              | Deletes the author's own comment and its records.                                                                                                                |
 | `setHidden(id, hidden, actorId, now)`               | Hides or unhides one and records it. Returns `{ comment, changed }` or null.                                                                                     |
@@ -197,7 +197,7 @@ From the next release, for [erasing a person](/docs/guides/erase-person/). Board
 | `files()`                       | Returns up to 1,000 image files still to delete from file storage.                                                                                                                                                                                                                  |
 | `forgetFiles(ids)`              | Forgets files once they're deleted.                                                                                                                                                                                                                                                 |
 
-- Never give a deleted person's, post's or comment's ID to a new one, also after `comments.delete`.
+- Never give a deleted person's, post's or comment's ID to a new one, even after `comments.delete`.
 - `pruneExpired` must also delete remembered people past their `expiresAt`.
 - With `appDetails`, `stage(draft, credential)` must refuse a person erased at or after `credential.issuedAt`.
 

@@ -23,14 +23,14 @@ Every way of signing in ends in the same kind of session.
 
 ## What the board stores
 
-| For each                                                               | It stores                                                                  |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Person                                                                 | Their ID (your app's, or the provider's issuer and `sub`) and display name |
-| Session                                                                | The cookie's hash, the person and the expiry                               |
-| Used token                                                             | Its ID, until it would have expired                                        |
-| OpenID Connect sign-in                                                 | Its state, for 10 minutes or until it's used                               |
-| Address, for rate limits                                               | A SHA-256 hash, never the address                                          |
-| Person you [erased](/docs/guides/erase-person/), from the next release | A hash of their user ID, for a few minutes                                 |
+| For each                                                               | It stores                                                                                                  |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Person                                                                 | Their ID (your app's, or the provider's issuer and `sub`) and display name                                 |
+| Session                                                                | The cookie's hash, the person and the expiry                                                               |
+| Used token                                                             | Its ID, until it would have expired                                                                        |
+| OpenID Connect sign-in                                                 | Its state, for 10 minutes or until it's used                                                               |
+| Address, for rate limits                                               | A SHA-256 hash, never the address                                                                          |
+| Person you [erased](/docs/guides/erase-person/), from the next release | A hash of their user ID, for two and a half minutes and then until the next sign-in or change on the board |
 
 Any other claim, such as an email address, is ignored. Names refresh at each sign-in. `cherami check` with the secret leaves its test user's ID and name.
 
@@ -62,7 +62,7 @@ With [signed handoffs](/docs/guides/signed-handoffs/), your app's server signs a
 
 The board allows 30 seconds of clock difference.
 
-**Which key checks it** is fixed by the algorithm, never chosen by the token. HS256 is checked only with `CHERAMI_SECRET`. Public-key algorithms are checked only against your key set, and only those in `host.algorithms`. Anything else, `none` included, is refused. A board with both a secret and keys accepts both, each in its own way.
+**Which key checks it.** The token can't choose. HS256 is checked only with `CHERAMI_SECRET`. Public-key algorithms are checked only against your key set, and only those in `host.algorithms`. Anything else, `none` included, is refused. A board with both a secret and keys accepts both, each in its own way.
 
 **Why it's in the fragment.** Browsers never send the part after `#` to a server, so the token stays out of logs and `Referer` headers. The page removes it from the address bar and posts it to the board.
 
@@ -74,7 +74,7 @@ The board allows 30 seconds of clock difference.
 
 ## Automatic sign-in
 
-With `host.autoSignIn`, the page, never the server, does the first sign-in:
+With `host.autoSignIn`, the page does the first sign-in, never the server:
 
 1. If there's no session and this browser session hasn't tried yet, it notes the try in the session cookie `__Host-cherami_auto_sign_in` (`__Secure-` on a path).
 2. It opens `host.signInUrl` with `prompt=none`.
@@ -86,4 +86,6 @@ It doesn't try after someone signs out, when the browser refuses the cookie, or 
 
 [A launch link](/docs/guides/native-app/) is `<board url><path>#launch=<token>`. Its token is like a handoff token with three differences: a header of `typ: cherami-launch+jwt`, no `nonce`, and 60 seconds at most. The board never accepts one kind in place of the other.
 
-No tab started the sign-in, so there's no state to match. **Anyone who opens the link within its minute is signed in as that person**, and someone could send their own link to sign another person in as themselves. Cher Ami accepts this because the worst case on a feedback board is a post or vote under the wrong name. Only your server can make a link, it works once, and the board shows "Signed in as Maya R. Not you? Sign out" until the person closes it or moves on after their first post or vote. If that isn't acceptable for your board, don't call `createLaunchUrl`.
+No tab started the sign-in, so there's no state to match. **Anyone who opens the link within its minute is signed in as that person**, and someone could send their own link to sign another person in as themselves.
+
+Cher Ami accepts this because the worst case on a feedback board is a post or vote under the wrong name. Only your server can make a link, it works once, and the board shows "Signed in as Maya R. Not you? Sign out" until the person closes it or moves on after their first post or vote. If that isn't acceptable for your board, don't call `createLaunchUrl`.

@@ -218,7 +218,7 @@ body {
   font-size: var(--ca-font-size-xs);
   font-weight: var(--ca-font-weight-regular);
 }
-/* A short line joins each row to the one below it. */
+/* A line joins each row to the one below it, and forks when that row has several parts. */
 .d-layers li + li {
   position: relative;
   margin-block-start: var(--ca-space-6);
@@ -227,9 +227,47 @@ body {
   content: "";
   position: absolute;
   inset-block-start: calc(var(--ca-space-6) * -1);
-  inset-inline-start: 50%;
-  height: var(--ca-space-6);
+  inset-inline-start: calc(50% - var(--ca-border-width));
+  height: calc(var(--ca-space-6) / 2);
   border-inline-start: calc(var(--ca-border-width) * 2) solid var(--ca-color-accent);
+}
+.d-part {
+  position: relative;
+}
+.d-layers li + li .d-part::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--ca-space-6) / -2 - var(--ca-border-width));
+  inset-inline-start: calc(50% - var(--ca-border-width));
+  height: calc(var(--ca-space-6) / 2);
+  border-inline-start: calc(var(--ca-border-width) * 2) solid var(--ca-color-accent);
+}
+.d-layers li + li .d-part:not(:only-child)::after {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--ca-space-6) / -2 - var(--ca-border-width));
+  inset-inline: calc(var(--ca-space-2) / -2 - var(--ca-border-width));
+  border-block-start: calc(var(--ca-border-width) * 2) solid var(--ca-color-accent);
+}
+.d-layers li + li .d-part:first-child::after {
+  inset-inline-start: calc(50% - var(--ca-border-width));
+}
+.d-layers li + li .d-part:last-child::after {
+  inset-inline-end: calc(50% - var(--ca-border-width));
+}
+/* Too narrow for whole words side by side: the parts go under each other, with one line between them. */
+@container (max-width: 15rem) {
+  .d-layers li {
+    grid-auto-flow: row;
+    row-gap: var(--ca-space-6);
+  }
+  .d-layers li + li .d-part:not(:only-child)::after {
+    display: none;
+  }
+  .d-layers li + li .d-part + .d-part::before {
+    inset-block-start: calc(var(--ca-space-6) * -1 - var(--ca-border-width));
+    height: var(--ca-space-6);
+  }
 }
 
 /* Theme variables reference (generated from the contract) */

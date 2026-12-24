@@ -134,7 +134,7 @@ describe("docs coverage", () => {
     assert.deepEqual(missing, [], "claims the auth adapter guide doesn't name");
     // The rule must be in the prose, not only in a code sample's comment.
     const prose = plain(guide.replace(/^```[^\n]*\n[\s\S]*?^```$/gm, ""));
-    assert.match(prose, /throw InvalidHandoff unless the audience is exactly this board's address/);
+    assert.match(prose, /throw InvalidHandoff unless the audience is exactly this board's url, including any path/);
   });
 
   it("shows the Vercel guide's vercel.json exactly as examples/vercel-host builds with it", () => {

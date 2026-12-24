@@ -74,7 +74,7 @@ export const PROBLEMS = {
   },
   signInOff: {
     problem: "Sign-in isn't configured on the board",
-    fix: "Add host with signInUrl to cherami.config.ts (Connect sign-in), then build and deploy the board. Without it the board is read-only.",
+    fix: "Add host with signInUrl to cherami.config.ts (Connect an existing app), then build and deploy the board. Without it the board is read-only.",
   },
   routeUnreachable: {
     problem: "Your app's sign-in route isn't reachable",

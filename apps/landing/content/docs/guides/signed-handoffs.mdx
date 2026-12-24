@@ -56,7 +56,7 @@ pnpm add github:woostack-labs/cherami#v0.9.0
 
 For each request it:
 
-1. Answers 400 unless `return_to` is a page on exactly your board, and redirects nowhere.
+1. Checks that `return_to` is a page on exactly your board. If it isn't, it answers 400 and redirects nowhere.
 2. Asks `getUser`. When that's null, it returns what `signIn` returns.
 3. Sends the person back to the board with a token that works once, for 2 minutes at most.
 
@@ -96,9 +96,9 @@ host: {
 },
 ```
 
-The board opens your route once per browser session with `prompt=none`, which means "don't show a login screen". `signInHandler` answers it. If you wrote the route yourself, make it answer first: otherwise signed-out visitors land on your login screen as soon as they open the board.
+The board opens your route once per browser session with `prompt=none`, which means "don't show a login screen". `signInHandler` answers it. If you wrote the route yourself, it must answer `prompt=none` without showing your login screen. Otherwise, signed-out visitors land on that screen as soon as they open the board.
 
-**Check:** close every private window, then use a new one for each test. An ordinary new window shares your session, and signing out on the board counts as a try.
+**Check:** close every private window, then use a new one for each test. An ordinary new window shares your session, and signing out on the board uses up that session's one try.
 
 - Signed in to your app, open the board: you're signed in after one quick redirect.
 - Signed out of your app, open the board: it shows **Sign in**, never your login screen.
@@ -143,7 +143,7 @@ return Response.redirect(target.href, 303);
 
 Two rules keep this safe:
 
-- **Never redirect, or make a token, for a `return_to` these functions refuse.** Otherwise anyone could send a signed-in person to your route and collect a token for them. Don't write your own prefix check: `https://feedback.lantern.example.evil.example` starts with the board's address, and so does `https://lantern.example/feedbackx`.
+- **Never redirect, or make a token, for a `return_to` these functions refuse.** Otherwise anyone could send a signed-in person to your route and collect a token for them. Don't write your own check that `return_to` starts with the board's address. `https://feedback.lantern.example.evil.example` starts with it too, and for a board at `https://lantern.example/feedback`, so does `https://lantern.example/feedbackx`.
 - **Pass `state` through unchanged.** It ties the token to the browser tab that asked, so nobody can sign a person in as somebody else with a link.
 
 ## Change the secret

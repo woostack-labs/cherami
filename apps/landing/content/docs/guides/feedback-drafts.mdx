@@ -34,7 +34,7 @@ export async function feedbackDraft(request: Request, env: Env) {
 }
 ```
 
-The person sees each detail and can remove any. Nothing is sent unless they tick a box, which starts empty, and select **Post**.
+The person sees each detail and can remove any. The details are sent only if they tick a box, which starts unticked, and select **Post**.
 
 You need [signed handoffs](/docs/guides/signed-handoffs/), an `https` board, and v0.9.0 or later on both the board and your server.
 
@@ -59,7 +59,7 @@ Add the route above to your server. The board's address must be `https`, with it
 
 [Open it straight away](/docs/guides/native-app/#2-open-it-in-the-app). It signs in whoever opens it first, so don't log, share or save it. It expires within 60 seconds, and reloading the page or changing accounts drops the draft.
 
-**Check:** the board opens **New post** with your fields listed and the box empty. Tick it and post. As an admin, open the post's **More** (⋯) menu and select **View private app details**.
+**Check:** the board opens **New post** with your fields listed and the box unticked. Tick it and post. As an admin, open the post's **More** (⋯) menu and select **View private app details**.
 
 | `createFeedbackDraftLaunch` throws                                                     | Check                                    |
 | -------------------------------------------------------------------------------------- | ---------------------------------------- |

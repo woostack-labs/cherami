@@ -3,19 +3,21 @@ title: Choose how people sign in
 description: OpenID Connect for a new board, or signed handoffs for an app that already signs people in.
 ---
 
-The board never keeps passwords. Someone else says who a person is, in one of two ways:
+The board never keeps passwords. A sign-in provider or your app's server tells it who each person is:
 
-|                     | OpenID Connect                             | Signed handoffs                                 |
-| ------------------- | ------------------------------------------ | ----------------------------------------------- |
-| Use it for          | **Any new web board**                      | An existing app, or a board that uses them now  |
-| Who signs people in | A provider, such as Keycloak or your own   | Your app's server                               |
-| You add             | A client at the provider, and board config | A route in your app, and a secret on both sides |
-| Who can read        | Only people with access                    | Everyone                                        |
-| Native app launch   | No                                         | Yes                                             |
-| Automatic sign-in   | No                                         | Yes                                             |
-| `/mcp` for agents   | Off                                        | On                                              |
+|                     | OpenID Connect                             | Signed handoffs                                                                   |
+| ------------------- | ------------------------------------------ | --------------------------------------------------------------------------------- |
+| Use it for          | **Any new web board**                      | An existing app with no provider the board can use, or a board that uses them now |
+| Who signs people in | A provider, such as Keycloak or your own   | Your app's server                                                                 |
+| You add             | A client at the provider, and board config | A route in your app, and a secret on both sides                                   |
+| Who can read        | Only people with access                    | Everyone                                                                          |
+| Native app launch   | No                                         | Yes                                                                               |
+| Automatic sign-in   | No                                         | Yes                                                                               |
+| `/mcp` for agents   | Off                                        | On                                                                                |
 
-You can't switch a board that's in use from one to the other: OpenID Connect needs a new, empty database. With neither, the board is read-only.
+Adding a board to an app people already sign in to? Use OpenID Connect if the app has a provider the board can register with. Use signed handoffs if it doesn't, or if you need something in the table that only handoffs offer, such as a board everyone can read.
+
+You can't switch a board that's in use from one to the other, because OpenID Connect needs a new, empty database. If you set up neither, the board is read-only.
 
 ## OpenID Connect for new web boards
 
@@ -54,7 +56,7 @@ Your app and the board share one secret. [Connect an existing app](/docs/guides/
 
 ### Use a key pair
 
-Your app can sign with a private key instead, so a leak from the board can't sign anyone in. See [Sign handoffs with a key pair](/docs/guides/key-pair/).
+Your app can sign with a private key instead of the shared secret, so nothing leaked from the board can sign anyone in. See [Sign handoffs with a key pair](/docs/guides/key-pair/).
 
 ### Open the board from a native app
 

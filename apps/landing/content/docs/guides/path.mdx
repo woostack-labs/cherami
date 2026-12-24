@@ -14,12 +14,12 @@ url: "https://lantern.example/feedback",
 ],
 ```
 
-On Cloudflare, that's the whole change: the board's address and two routes. The board still runs on its own, and the rest of your site doesn't change.
+On Cloudflare, you change the board's address and its routes, then point sign-in at the new address. The board still runs on its own, and the rest of your site doesn't change.
 
 <Callout type="warn" title="Only on a site you trust as much as the board">
   On a path, the board and your site share an origin. A script on any page of the site can use the board as the person
-  visiting, and the other way round. Any subdomain of your domain can also set the board's session cookie, so control
-  them all.
+  visiting, and a script on the board can use your site as them. Any subdomain of your domain can also set the board's
+  session cookie, so only do this if you control every subdomain.
 </Callout>
 
 You need the site on the same Cloudflare account as the board, with its hostname proxied through Cloudflare.
@@ -30,7 +30,7 @@ You need the site on the same Cloudflare account as the board, with its hostname
    - Signed handoffs: set `boardUrl` in your app to the new `url`. Everyone signs in once more.
 3. Deploy with `pnpm run deploy`.
 
-**Check:** `https://lantern.example/feedback` redirects to `/feedback/` and shows the board, sign-in brings you back there, and your home page is still yours.
+**Check:** `https://lantern.example/feedback` redirects to `/feedback/` and shows the board, sign-in brings you back there, and your home page still shows your site.
 
 ## On a Node server
 

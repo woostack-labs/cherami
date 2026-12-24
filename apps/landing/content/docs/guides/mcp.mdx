@@ -9,7 +9,7 @@ claude mcp add --transport http lantern-feedback https://feedback.lantern.exampl
 
 Boards with [signed handoffs](/docs/guides/sign-in/), and read-only boards, serve a read-only [MCP](https://modelcontextprotocol.io/) server at their `url` plus `/mcp`. It needs no credentials. Boards that use OpenID Connect answer 404 there, because only signed-in people can read them.
 
-Most other tools take this shape:
+Most other MCP clients take config like this:
 
 ```json
 {

@@ -18,9 +18,9 @@ await erasePerson({
 });
 ```
 
-Use it when someone deletes their account in your app, or asks you to delete their data. Only your server can do it: the board has no button for it, for admins either.
+Use it when someone deletes their account in your app, or asks you to delete their data. Only your server can do it: the board has no button for it, not even for admins.
 
-You need [signed handoffs](/docs/guides/signed-handoffs/). A board with OpenID Connect can't erase anyone, because it has no key of your app's to check the call with. D1, libSQL and Postgres work, with any file storage. Your own adapters need [`erasure`](/docs/reference/adapters/#erasurerecords) and [`verifyErase`](/docs/reference/adapters/#authadapter).
+You need [signed handoffs](/docs/guides/signed-handoffs/). A board with OpenID Connect can't erase anyone, because it has no secret or key from your app to check the call with. D1, libSQL and Postgres work, with any file storage. Your own adapters need [`erasure`](/docs/reference/adapters/#erasurerecords) and [`verifyErase`](/docs/reference/adapters/#authadapter).
 
 ## Erase someone
 
@@ -36,28 +36,28 @@ When it returns, everything the board has a record of is gone. [Some image files
 
 ## What goes and what stays
 
-| Goes                                                                                | Stays                                                                                                |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Their user ID, name and sessions                                                    | Everyone else's posts, votes, comments and images, even where the text mentions the person           |
-| Their posts, with every vote, comment, image, private app detail and record on them | Changes they made as an admin to other people's posts, shown as by "Admin", your `labels.adminBadge` |
-| Their votes, comments and images                                                    | A hash of their user ID and the time of the erase, for a short while                                 |
+| Goes                                                                                | Stays                                                                                                        |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Their user ID, name and sessions                                                    | Everyone else's posts, votes, comments and images, even where the text mentions the person                   |
+| Their posts, with every vote, comment, image, private app detail and record on them | Changes they made as an admin to other people's posts, shown as made by "Admin", or your `labels.adminBadge` |
+| Their votes, comments and images                                                    | A hash of their user ID and the time of the erase, for a short while                                         |
 
-The hash stops a sign-in link made before the erase from bringing the person back. It stays for two and a half minutes, and then until the next change anyone makes on the board. An ID that's easy to guess, such as a number or an email address, can be worked out from it.
+The hash stops a sign-in link made before the erase from bringing the person back. It's kept for two and a half minutes, then deleted the next time anyone signs in or changes something on the board. An ID that's easy to guess, such as a number or an email address, can be worked out from it.
 
 Someone who signs in later with a new link starts as a new person. If your server's clock is behind the board's, new links are refused until it passes the time of the erase.
 
 ## Copies the board can't reach
 
-- **Webhooks.** Erasing sends no event, and your receivers keep what they already got. Wait a minute, then delete it there yourself: a retried event from just before the erase, with the person's name and ID, can still arrive about 30 seconds after it. If the person removed someone's image as an admin less than a minute before, its `image.removed` event may never be sent.
-- **Backups.** The person stays in database and file storage backups, D1 Time Travel included, until those expire. After you restore one, erase everyone again who was erased since it was made.
+- **Webhooks.** Erasing sends no event, and your receivers keep what they already got. Wait a minute, then delete the person's data there yourself. The wait matters because the board retries: an event from just before the erase, with the person's name and ID, can still arrive about 30 seconds after it. If the person removed someone's image as an admin less than a minute before, its `image.removed` event may never be sent.
+- **Backups.** The person stays in database and file storage backups, D1 Time Travel included, until those expire. After you restore one, call `erasePerson` again for everyone erased since it was made.
 - **Older versions.** Before you [go back](/docs/guides/upgrade/#go-back-to-an-older-version) to a version without this feature, wait two and a half minutes after the last erase. Older versions don't check for erased people, so an earlier sign-in link would bring the person back. On D1 and libSQL they can also give a deleted person's, post's or comment's ID to a new one, so an old link can open something else.
 
 ## Image files it can leave behind
 
-An erase can't find an image file that has no record. The board never shows such a file, but it stays in your storage. There are two ways to get one:
+An erase can't find an image file that has no record. The board never shows such a file, but it stays in your storage. It happens in two cases:
 
 - **An upload was cut off on v0.9.0 or older**, however long ago. Those versions stored the file before its record.
-- **An image was being stored at the moment of the erase**, and before that upload finished it was cut off, or the database or file storage failed.
+- **An upload was under way at the moment of the erase and never finished**, because it was cut off, or the database or file storage failed.
 
 To find them, in this order:
 

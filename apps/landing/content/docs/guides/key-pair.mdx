@@ -1,6 +1,6 @@
 ---
 title: Sign handoffs with a key pair
-description: Keep signing with your app alone, by giving the board a public key instead of a shared secret.
+description: Sign with a private key only your app has, and give the board the public key instead of a shared secret.
 ---
 
 ```ts
@@ -39,7 +39,7 @@ import { jwksResponse, publicJwks } from "cherami/host";
 return jwksResponse(await publicJwks([{ key: key.privateKey, kid: key.kid, alg: key.alg }]));
 ```
 
-`publicJwks` copies only the public parts, and refuses shared secrets, so neither can be published by mistake. The board may cache the answer for 10 minutes; `jwksResponse(jwks, { maxAge })` changes that.
+`publicJwks` copies only the public parts, and refuses shared secrets, so you can't publish a private key or a shared secret by mistake. The board may cache the answer for 10 minutes; `jwksResponse(jwks, { maxAge })` changes that.
 
 ## 3. Point the board at it
 

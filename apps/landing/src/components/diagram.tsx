@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import type { CSSProperties } from "react";
+import { Fragment, type CSSProperties } from "react";
 
 /** One message in a Flow: from and to are places in `parties`; the same place twice is work done there. */
 type FlowStep = [from: number, to: number, text: string];
@@ -36,6 +36,15 @@ export function Flow({ title, parties, steps }: { title: string; parties: string
 
 type Part = string | [name: string, detail: string];
 
+/** Lets a narrow box break a hostname after a dot, not inside a word. */
+const breakable = (text: string) =>
+  text.split(/(?<=\.)/).map((piece, index) => (
+    <Fragment key={piece}>
+      {index ? <wbr /> : null}
+      {piece}
+    </Fragment>
+  ));
+
 /** What sits on what: rows of parts, each row using the one below it. */
 export function Layers({ title, rows }: { title: string; rows: Part[][] }) {
   return (
@@ -48,7 +57,7 @@ export function Layers({ title, rows }: { title: string; rows: Part[][] }) {
               const [name, detail] = typeof part === "string" ? [part] : part;
               return (
                 <span className="d-part" key={name}>
-                  <b>{name}</b> {detail ? <small>{detail}</small> : null}
+                  <b>{breakable(name)}</b> {detail ? <small>{breakable(detail)}</small> : null}
                 </span>
               );
             })}

@@ -16,7 +16,7 @@ oidc: {
 },
 ```
 
-That's the whole board side, for a made-up Reading Room. [Walk through the decisions](/sign-in-setup/) first if you'd rather click than read. To try sign-in with no provider of your own, use the [quick start](/docs/quick-start/).
+That's all the config the board needs, here for a made-up Reading Room. [Walk through the decisions](/sign-in-setup/) first if you'd rather click than read. To try sign-in with no provider of your own, use the [quick start](/docs/quick-start/).
 
 You need:
 
@@ -28,7 +28,7 @@ Cher Ami is tested with a stand-in provider and, in the quick start, with Keyclo
 
 ## 1. Decide who has access
 
-An account at the provider is never enough on its own. Pick one:
+An account at the provider never gives someone access on its own. Choose who gets in:
 
 | `mode`         | Who has access                                       | Use it when                               |
 | -------------- | ---------------------------------------------------- | ----------------------------------------- |
@@ -38,11 +38,19 @@ An account at the provider is never enough on its own. Pick one:
 **Standalone.** List each person's `sub`, the provider's own ID for them, in `approvedSubjects`. You need at least one before the board starts.
 
 - Get the exact values from the provider's admin tools. Use the ones issued **to this client**: some providers give each client a different ID for the same person.
-- Never use an email address or a name instead, and don't ask people to send you tokens. If the provider can't give you the IDs before you start, choose one that can.
+- Never use an email address or a name instead, and don't ask people to send you tokens. If the provider can't give you the IDs before you start, choose a provider that can.
 
-**App-linked.** Ask the app's owner to approve the board's own client, and to confirm that the provider can apply the app's rules to it: membership, device and account rules, and how recently someone must have signed in. They must also accept that the board keeps its own session. If they can't confirm all of that, stop here.
+**App-linked.** First, the app's owner must:
 
-Then have the provider add a true-or-false claim for this client to the signed ID token, and name it in the config. Missing or false means no access. A valid ID token without it proves nothing:
+- approve the board's own client;
+- confirm that the provider can apply the app's rules to that client: membership, device and account rules, and how recently someone must have signed in;
+- accept that the board keeps its own session.
+
+If they can't confirm all three, don't use this mode. If only the second is missing, and your app's server can check those rules itself, use [signed handoffs](/docs/guides/signed-handoffs/) instead. Two things to know first: everyone can read that board, and it keeps its own session too, so the owner must still accept that.
+
+Don't list the app's people in standalone mode to get around this. The board would check none of the app's rules.
+
+Then have the provider add a true-or-false claim to the signed ID token it gives this client, and put the claim's name in `eligibilityClaim`. If the claim is missing or false, the person has no access, even with a valid ID token:
 
 ```ts title="cherami.config.ts"
 oidc: {
@@ -76,9 +84,9 @@ Register a **confidential web client** at the provider for this board and enviro
 4. If the provider's documentation puts its authorization, token or key endpoints on another origin than its issuer, list exactly those `https` origins in `endpointOrigins`. The board refuses any other.
 5. Apply the migrations and deploy, on [Cloudflare](/docs/guides/cloudflare/), [Node](/docs/guides/node/) or [Vercel](/docs/guides/vercel/).
 
-The first request binds the database to this `url`, environment, issuer and client. After that you can't change any of them on the same database, and the board refuses a database that already has people or posts.
+The first request ties the database to this `url`, mode, environment, issuer and client. After that, you can't change any of them on the same database. The board also refuses a database that already has people or posts.
 
-If other software handles the board's traffic:
+Two rules for what runs around the board:
 
 - Don't log the query of `/api/auth/callback`, or the token exchange, in your proxy or platform.
 - Only share the board's origin with apps you trust as much as the board.
@@ -96,6 +104,26 @@ If it says sign-in isn't available, see [Sign-in problems](/docs/reference/sign-
 ## What to expect afterwards
 
 - **Sign out** ends the board's session only, not the provider's.
-- The board drops the provider's tokens after sign-in, and doesn't ask the provider again during a session, which lasts 30 days and renews while it's used. Someone who loses the app-linked claim stays signed in while that session lasts. To cut them off sooner, delete their rows from the database's `sessions` table.
+- A session lasts 30 days and renews while it's used. The board drops the provider's tokens after sign-in, and doesn't ask the provider again during a session.
+- Someone who loses the app-linked claim therefore stays signed in for as long as they keep using the board. See [End one person's access](#end-one-persons-access).
 - Removing someone from `approvedSubjects` or `adminSubjects` takes effect on their next request after you deploy.
 - Keep the board on v0.9.0 or later. Older versions ignore `oidc`: nobody could sign in, and anyone could read the posts.
+
+## End one person's access
+
+1. Take the access away: at the provider for an app-linked board, or in `approvedSubjects` for a standalone one. Deploy if you changed the config. For a standalone board, that's all: it takes effect on their next request.
+2. For an app-linked board, also end their sessions. Use your exact `issuer` and the person's `sub`:
+
+   ```sql title="end-access.sql"
+   DELETE FROM sessions WHERE user_id IN (
+     SELECT id FROM users WHERE host_user_id = '["oidc","https://id.mossbell.example","reader-001"]'
+   );
+   ```
+
+   On Cloudflare, run it with:
+
+   ```sh
+   pnpm exec wrangler d1 execute DB --remote --file=end-access.sql
+   ```
+
+**Check:** on their next visit, the board asks them to sign in, and then says this account doesn't have access. In the other order, they can sign straight back in.

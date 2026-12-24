@@ -53,7 +53,7 @@ Your app sends people back to `<returnTo>#token=<credential>`. Your adapter must
 | A unique ID               | `jti`             | The board can't make it work only once                      |
 | The state from `returnTo` | `nonce`           | A link can sign a person in as somebody else                |
 
-**Tie every credential to this board's address.** In `verifyHandoff`, throw `InvalidHandoff` unless the audience is exactly this board's address, its `url`, including any path. A good signature isn't enough: whoever runs another board that trusts the same provider could use a credential from it to sign in here as that person, even as an admin.
+**Tie every credential to this board's address.** In `verifyHandoff`, throw `InvalidHandoff` unless the audience is exactly this board's `url`, including any path. A good signature isn't enough: whoever runs another board that trusts the same provider could use a credential from it to sign in here as that person, even as an admin.
 
 Your app must also check that `returnTo` is on the board before it sends anyone back. Use `checkReturnTo` from `cherami/host`.
 
@@ -90,4 +90,4 @@ Test that `verifyHandoff`:
 
 ## Accept launch links too
 
-To let [a native app](/docs/guides/native-app/) open the board, add `verifyLaunch(credential, now)`. It returns the same things without `state`. Launch credentials must be a separate kind: `verifyHandoff` refuses them, and `verifyLaunch` refuses everything else, checks the same signature and audience, and allows a minute at most. Without it, the board refuses launch links. The [interface](/docs/reference/adapters/#authadapter) has every method.
+To let [a native app](/docs/guides/native-app/) open the board, add `verifyLaunch(credential, now)`. It returns the same things without `state`. Launch credentials must be a separate kind, which `verifyHandoff` refuses. `verifyLaunch` must refuse every other kind, check the signature and audience in the same way, and allow a lifetime of a minute at most. Without `verifyLaunch`, the board refuses launch links. The [interface](/docs/reference/adapters/#authadapter) has every method.

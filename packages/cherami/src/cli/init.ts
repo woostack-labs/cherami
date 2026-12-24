@@ -31,7 +31,7 @@ export const INIT_SCRIPTS = {
 };
 
 const DEFAULT_URL = "http://localhost:8787";
-const SIGN_IN_GUIDE = "https://github.com/woostack-labs/cherami/blob/main/apps/landing/content/docs/guides/sign-in.mdx";
+const GUIDES = "https://github.com/woostack-labs/cherami/blob/main/apps/landing/content/docs/guides";
 
 /** The Worker and database name: lantern-feedback for Lantern. */
 export const workerName = (name: string) =>
@@ -136,7 +136,7 @@ export function initFiles(answers: InitAnswers): Record<string, string> {
         "  },",
         "",
       ].join("\n")
-    : `  // No host: a read-only board. Add one to let people sign in and post (see "Connect sign-in").
+    : `  // No host: a read-only board. Add one to let people sign in and post (see "Choose how people sign in").
 `;
   return {
     "src/worker.ts": `// SPDX-License-Identifier: MIT
@@ -467,7 +467,7 @@ function secretSteps(answers: InitAnswers, version: string) {
     `      Response.redirect(new URL(\`/login?next=\${encodeURIComponent(returnHere)}\`, request.url).href, 303),`,
     `  });`,
     "",
-    `Connect sign-in explains each step: ${SIGN_IN_GUIDE}`,
+    `Connect an existing app explains each step: ${GUIDES}/signed-handoffs.mdx`,
   ];
 }
 
@@ -502,6 +502,6 @@ function keyPairSteps(answers: InitAnswers, version: string) {
     `  if (!location) return new Response("Not a sign-in from the feedback board", { status: 400 });`,
     `  return Response.redirect(location, 303);`,
     "",
-    `Use a key pair, in Connect sign-in, explains each step, including the signing key: ${SIGN_IN_GUIDE}#use-a-key-pair`,
+    `Sign handoffs with a key pair explains each step, including the signing key: ${GUIDES}/key-pair.mdx`,
   ];
 }
