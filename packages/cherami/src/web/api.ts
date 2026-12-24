@@ -60,6 +60,8 @@ export async function fetchPost(id: number, signal?: AbortSignal) {
 }
 
 export interface Viewer {
+  /** The board's own number for this person. Only on OpenID Connect boards. */
+  id?: number;
   displayName: string;
   admin: boolean;
 }

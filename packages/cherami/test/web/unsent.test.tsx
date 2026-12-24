@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { publicConfig, resolveConfig } from "../../src/config/resolve";
 import { App } from "../../src/web/App";
+import type { Viewer } from "../../src/web/api";
 
 const config = publicConfig(
   resolveConfig({
@@ -22,7 +23,7 @@ const config = publicConfig(
     },
   }),
 );
-const jamie = { displayName: "Jamie Lin", admin: false };
+const jamie: Viewer = { id: 1, displayName: "Jamie Lin", admin: false };
 const post = {
   id: 1,
   title: "Longer loans",
@@ -96,12 +97,17 @@ describe("text in a form when an OpenID Connect session ends", () => {
     await userEvent.click(screen.getAllByRole("button", { name: /^Vote for/ })[0]!);
     await sessionEndedPage();
 
-    const rowan = { displayName: "Rowan Vale", admin: false };
-    load("/", rowan);
-    await openNewPost();
-    expect(sessionStorage).toHaveLength(0);
-    load("/posts/1", rowan);
+    load("/posts/1", { ...jamie, id: 2 });
     expect((await commentBox()).value).toBe("");
+    expect(sessionStorage).toHaveLength(0);
+  });
+
+  it("isn't kept when the session answer has no person's number", async () => {
+    load("/posts/1", { displayName: "Jamie Lin", admin: false });
+    await userEvent.type(await commentBox(), "Six weeks, please");
+    await userEvent.click(screen.getByRole("button", { name: "Comment" }));
+    await sessionEndedPage();
+    expect(sessionStorage).toHaveLength(0);
   });
 
   it("is back in the New post form", async () => {

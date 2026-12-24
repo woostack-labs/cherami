@@ -79,7 +79,7 @@ export function PostSheet(props: {
     setWaiting(false);
     props.onClose();
   };
-  const [values, setValues] = useUnsent(editing ? null : "post", auth.viewer?.displayName, { title: "", details: "" });
+  const [values, setValues] = useUnsent(editing ? null : "post", auth.viewer?.id, { title: "", details: "" });
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState("");
   // Counts each message shown, so the same message again still takes focus.

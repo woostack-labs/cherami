@@ -460,7 +460,7 @@ function EventRow({ event, fresh }: { event: TimelineEvent; fresh: boolean }) {
 function CommentForm({ postId, onAdded }: { postId: number; onAdded: (comment: PostComment) => void }) {
   const { labels } = useConfig();
   const auth = useAuth();
-  const [value, setValue] = useUnsent(`comment:${postId}`, auth.viewer?.displayName, "");
+  const [value, setValue] = useUnsent(`comment:${postId}`, auth.viewer?.id, "");
   const [error, setError] = useState<string | undefined>();
   const [message, setMessage] = useState("");
   const [shown, setShown] = useState(0);

@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { onBoard } from "./base";
 
 // When the session ends on an OpenID Connect board, the sign-in page replaces the form someone was
-// writing in. Its text then waits in this tab's storage, for the next person of that name to sign in.
+// writing in. Its text then waits in this tab's storage, until the same person signs in again.
 interface Unsent {
   form: string;
-  name: string | undefined;
+  person: number;
   value: unknown;
 }
 const storageKey = () => `cherami:unsent:${onBoard("/")}`;
@@ -36,11 +36,11 @@ function readUnsent(): Unsent | null {
   }
 }
 
-/** State for a form's text, starting with what `name` left in it. A null `form` keeps nothing. */
-export function useUnsent<T>(form: string | null, name: string | undefined, empty: T) {
+/** State for a form's text, starting with what `person` left in it. Without a `form` or `person` it keeps nothing. */
+export function useUnsent<T>(form: string | null, person: number | undefined, empty: T) {
   const [value, setValue] = useState<T>(() => {
-    const kept = form ? readUnsent() : null;
-    return kept?.form === form && kept?.name === name ? (kept?.value as T) : empty;
+    const kept = readUnsent();
+    return kept && kept.form === form && kept.person === person ? (kept.value as T) : empty;
   });
   const latest = useRef(value);
   useEffect(() => {
@@ -50,15 +50,15 @@ export function useUnsent<T>(form: string | null, name: string | undefined, empt
     if (!form) return;
     keeping = false;
     const kept = readUnsent();
-    if (kept && (kept.form === form || kept.name !== name)) forgetUnsent();
+    if (kept && (kept.form === form || kept.person !== person)) forgetUnsent();
     return () => {
-      if (!keeping) return;
+      if (!keeping || person === undefined) return;
       try {
-        sessionStorage.setItem(storageKey(), JSON.stringify({ form, name, value: latest.current } satisfies Unsent));
+        sessionStorage.setItem(storageKey(), JSON.stringify({ form, person, value: latest.current } satisfies Unsent));
       } catch {
         // Without storage the text can't be kept.
       }
     };
-  }, [form, name]);
+  }, [form, person]);
   return [value, setValue] as const;
 }

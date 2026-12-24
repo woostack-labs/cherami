@@ -133,7 +133,7 @@ describe("OIDC web sign-in", () => {
     expect(session.length > 0).toBe(true);
     for (let reload = 0; reload < 2; ++reload) {
       expect(await (await send(board, `${appUrl}/api/session`, session)).json()).toEqual({
-        viewer: { displayName: "Rowan Vale", admin: false },
+        viewer: { id: 1, displayName: "Rowan Vale", admin: false },
       });
     }
     const users = await input.sql.execute("SELECT host_user_id, display_name FROM users");
@@ -155,10 +155,10 @@ describe("OIDC web sign-in", () => {
     const readerSession = await login(soloBoard, standaloneUrl, "rowan");
     const adminSession = await login(soloBoard, standaloneUrl, "jamie");
     expect(await (await send(soloBoard, `${standaloneUrl}/api/session`, readerSession)).json()).toEqual({
-      viewer: { displayName: "Rowan Vale", admin: false },
+      viewer: { id: 1, displayName: "Rowan Vale", admin: false },
     });
     expect(await (await send(soloBoard, `${standaloneUrl}/api/session`, adminSession)).json()).toEqual({
-      viewer: { displayName: "Jamie Lin", admin: true },
+      viewer: { id: 2, displayName: "Jamie Lin", admin: true },
     });
     expect(await (await send(soloBoard, `${standaloneUrl}/api/session`, appSession)).json()).toEqual({ viewer: null });
     expect((await soloStore.sql.execute("SELECT COUNT(*) AS n FROM users")).rows[0]?.n).toBe(2);
@@ -180,7 +180,7 @@ describe("OIDC web sign-in", () => {
       viewer: null,
     });
     expect(await (await send(appBoard, `${appUrl}/api/session`, appSession)).json()).toEqual({
-      viewer: { displayName: "Rowan Vale", admin: false },
+      viewer: { id: 1, displayName: "Rowan Vale", admin: false },
     });
   });
 
@@ -284,10 +284,10 @@ describe("OIDC web sign-in", () => {
     expect(cookieA.split("=")[0]).not.toBe(cookieB.split("=")[0]);
     const all = `${cookieA}; ${cookieB}`;
     expect(await (await send(first, `${appUrl}/api/session`, all)).json()).toEqual({
-      viewer: { displayName: "Rowan Vale", admin: false },
+      viewer: { id: 1, displayName: "Rowan Vale", admin: false },
     });
     expect(await (await send(second, `${otherUrl}/api/session`, all)).json()).toEqual({
-      viewer: { displayName: "Jamie Lin", admin: false },
+      viewer: { id: 1, displayName: "Jamie Lin", admin: false },
     });
   });
 

@@ -105,6 +105,8 @@ export function can(viewer: Viewer, action: Action | "comment" | "delete_comment
   }
 }
 
-/** What the browser may know about the viewer. */
-export const publicViewer = (viewer: Viewer) =>
-  viewer.kind === "user" ? { displayName: viewer.displayName, admin: viewer.admin } : null;
+/** What the browser may know about the viewer. `id` is only on OpenID Connect boards, for text they hadn't sent. */
+export const publicViewer = (viewer: Viewer, board: Board) =>
+  viewer.kind === "user"
+    ? { ...(board.oidc ? { id: viewer.userId } : {}), displayName: viewer.displayName, admin: viewer.admin }
+    : null;

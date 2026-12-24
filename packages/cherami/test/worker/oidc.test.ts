@@ -60,7 +60,7 @@ describe("OIDC sign-in on Workers", () => {
     expect(log.mock.calls).toEqual([]);
     expect(location(finished)).toBe(`${url}/`);
     expect(await (await send(`${url}/api/session`, cookies(finished))).json()).toEqual({
-      viewer: { displayName: "Rowan Vale", admin: false },
+      viewer: { id: 1, displayName: "Rowan Vale", admin: false },
     });
   });
 
@@ -68,7 +68,7 @@ describe("OIDC sign-in on Workers", () => {
     const finished = await signIn();
     const signedInAt = Date.now();
     const cookie = cookies(finished);
-    const viewer = { displayName: "Rowan Vale", admin: false };
+    const viewer = { id: 1, displayName: "Rowan Vale", admin: false };
     const clock = vi.spyOn(Date, "now");
     try {
       for (let day = 1; day <= 31; day++) {
