@@ -2,6 +2,12 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
+## [Unreleased]
+
+### Fixed
+
+- In the account menu, the gap between the circle with the initials and the name is 12px by default, not 24px.
+
 ## [0.10.0] - 2026-12-24
 
 OpenID Connect sign-in now works on Cloudflare boards made by `cherami init`. On 0.9.0 it failed on every one of them, with any provider, and on a board in your own Worker with a compatibility date before 2026-12-22; boards on Node and Vercel weren't affected. Your app's server can also erase one person and everything of theirs from the board, with the new `erasePerson`; see [Erase a person](https://landing.cher-ami.workers.dev/docs/guides/erase-person/). Install it with `pnpm add github:woostack-labs/cherami#v0.10.0`.

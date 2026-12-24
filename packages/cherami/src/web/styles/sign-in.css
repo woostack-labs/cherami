@@ -98,11 +98,12 @@
   [data-ca="account-summary"] .ca-avatar {
     user-select: none;
   }
-  /* Its own padding as well as the row's: the roomier spacing of the approved design. */
+  /* Its own padding as well as the row's, except at the start: there the row's gap spaces it from the avatar. */
   .ca-account-summary-text {
     display: grid;
     min-width: 0;
-    padding: var(--ca-space-2) var(--ca-space-3);
+    padding-block: var(--ca-space-2);
+    padding-inline-end: var(--ca-space-3);
   }
   .ca-account-summary-name {
     display: flex;
