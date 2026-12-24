@@ -178,7 +178,7 @@ export interface CommentRecord {
  * `claimFiles` marks the records, the board deletes the files, then `forgetFiles`.
  */
 export interface ImageRecords {
-  /** Records a new, unattached upload. */
+  /** Records a new, unattached upload. Its file is stored after this. */
   add(image: NewImage, now: number): Promise<void>;
   /** An image's record, or null when there's none (or its unattached upload's record is gone). */
   find(id: string): Promise<ImageRecord | null>;

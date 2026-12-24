@@ -15,9 +15,10 @@ CREATE TABLE erased_files (
   id TEXT PRIMARY KEY
 );
 
--- SQLite gives a deleted last row's id to the next one. The highest ids at the latest erase, so a
--- request or a link still naming an erased person or post never lands on somebody else's.
+-- SQLite gives a deleted last row's id to the next one. The highest ids at the latest erase or
+-- comment deletion, so a request or a link still naming a deleted person, post or comment never lands
+-- on somebody else's.
 CREATE TABLE erased_ids (
-  kind TEXT PRIMARY KEY CHECK (kind IN ('user', 'post')),
+  kind TEXT PRIMARY KEY CHECK (kind IN ('user', 'post', 'comment')),
   last_id INTEGER NOT NULL
 );

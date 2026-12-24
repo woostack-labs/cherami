@@ -9,6 +9,7 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 - **Erase a person from the board.** `erasePerson` in `cherami/host`, called on your app's server with the person's user ID, deletes their posts with everything on them, votes, comments, images, sessions and user record. Moderation they did on other people's posts stays, shown as by Admin. It needs signed handoffs, and there's no button for it on the board. See [Erase a person](https://landing.cher-ami.workers.dev/docs/guides/erase-person/).
 - Every board needs the new migration, `0009_erase_person.sql`, before it deploys, whether or not you erase anyone: signing in reads its tables. Until then `/api/health` reports `database_not_migrated`.
 - If you wrote your own adapters: `Database.erasure`, `AuthAdapter.verifyErase` and `Handoff.issuedAt` are new and optional. Without them your adapter keeps working, and erasing answers with a clear error. The board now refuses a sign-in whose `hostUserId` is empty.
+- Older versions run on the new schema, but don't check for erased people: wait two and a half minutes after the last erase before you go back to one. The guide says more.
 
 ## [0.9.0] - 2026-12-23
 

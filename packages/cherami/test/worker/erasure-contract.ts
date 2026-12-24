@@ -75,6 +75,19 @@ export function erasureContract(setup: () => Promise<{ db: Database }>) {
       expect(await erasure.signIn(maya, before, T0)).toBe(again);
     });
 
+    it("never gives a deleted comment's id to a new one", async ({ skip }) => {
+      if (!db.comments) skip();
+      const [id, sam] = [await db.upsertUser(maya, T0), await user("lantern-sam")];
+      const kept = await db.createPost(sam, { title: "Bigger map", details: "" }, T0);
+      const comment = (author: number) => db.comments!.add(kept.id, author, "A comment", T0);
+      const theirs = (await comment(id))!;
+      await erasure.erase(person);
+      const next = (await comment(sam))!;
+      expect(next.id).toBeGreaterThan(theirs.id);
+      expect(await db.comments!.delete(next.id, sam)).toBe(true);
+      expect((await comment(sam))!.id).toBeGreaterThan(next.id);
+    });
+
     it("lets no older sign-in through while the erase runs", async () => {
       for (let i = 0; i < 5; i++) {
         const one = { ...maya, hostUserId: `lantern-${i}` };

@@ -13,7 +13,7 @@ When someone deletes their account in your app, or asks you to delete their data
 
 ## Erase someone
 
-First stop signing them in from your app. Then, on your server:
+First stop signing them in from your app. If they're an admin, also take their ID out of [`host.adminUserIds`](/docs/guides/moderation/#name-the-admins) and deploy the board: the config keeps the ID until you do, and anyone who signs in with it is an admin. Then, on your server:
 
 ```ts
 import { erasePerson } from "cherami/host";
@@ -29,6 +29,8 @@ For key-pair sign-in, pass `key` and the configured `issuer` instead of `secret`
 
 It returns once everything is gone. **If it throws, call it again until it returns**: run it from a job that retries. A failure partway can leave image files behind, and the next call finishes them. Erasing someone twice, or someone the board never knew, is harmless.
 
+It can miss one thing: an image they were uploading at the moment of the erase, if that upload is also cut off or the file storage fails right then. The file can stay in your storage, but the board never shows it.
+
 **Check:** their posts are gone from the board, and a browser they were signed in on is signed out.
 
 ## What goes and what stays
@@ -41,12 +43,14 @@ It returns once everything is gone. **If it throws, call it again until it retur
 
 "Admin" is your `labels.adminBadge`. Text other people wrote stays as it is, even where it mentions the person.
 
-For two and a half minutes the board also keeps a hash of the user ID and the time of the erase, so a sign-in link made before it can't bring the person back. The hash is deleted with the first change anyone makes on the board after that. Someone who signs in later with a new link starts as a new person. If your server's clock is behind the board's, new links are refused until it passes the time of the erase.
+The board also keeps a hash of the user ID and the time of the erase, so a sign-in link made before it can't bring the person back. It keeps them for two and a half minutes, and then until the next change anyone makes on the board. An ID that's easy to guess, such as a number or an email address, can be worked out from its hash. Someone who signs in later with a new link starts as a new person. If your server's clock is behind the board's, new links are refused until it passes the time of the erase.
 
 The board can't reach copies elsewhere:
 
-- **Webhooks:** erasing sends no event, and events your [webhook](/docs/guides/webhooks/) receivers already got stay with them. Delete those yourself. If the person removed someone's image as an admin less than a minute before, its `image.removed` event may not be sent.
+- **Webhooks:** erasing sends no event, and events your [webhook](/docs/guides/webhooks/) receivers already got stay with them. Delete those yourself, and wait a minute first: an event from just before the erase, with the person's name and ID, can still arrive about 30 seconds after it, when a delivery is retried. If the person removed someone's image as an admin less than a minute before, its `image.removed` event may not be sent.
 - **Backups:** the person stays in database and file storage backups, including D1 Time Travel, until those expire. After you restore one, erase everyone again who was erased since it was made.
+
+If you [go back to an older version](/docs/guides/upgrade/#go-back-to-an-older-version) without this feature, wait two and a half minutes after the last erase. Older versions don't check for erased people, so a sign-in link from before the erase would bring the person back. On D1 and libSQL they can also give a deleted person's, post's or comment's ID to a new one, so an old link can open something else.
 
 ## Troubleshooting
 

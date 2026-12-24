@@ -39,7 +39,7 @@ export interface ErasureRecords {
    * user with an empty host user ID, named `actorName`. Remembers `personHash` and `erasedAt` until
    * `expiresAt` (`pruneExpired` then deletes it), and the deleted images' files for `files`.
    * Repeating it, or erasing someone the board doesn't know, changes nothing else. A deleted
-   * person's or post's id is never given to a new one.
+   * person's, post's or comment's id is never given to a new one, also after `comments.delete`.
    */
   erase(person: ErasedPerson): Promise<void>;
   /**

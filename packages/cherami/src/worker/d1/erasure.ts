@@ -3,8 +3,10 @@
 import type { ErasureRecords } from "../erasure";
 import type { SqlDatabase } from "./index";
 
-/** The id for a new user or post: above every one there is, and every one an erase deleted. */
-export const nextId = (kind: "user" | "post") =>
+type Kind = "user" | "post" | "comment";
+
+/** The id for a new user, post or comment: above every one there is, and every one deleted. */
+export const nextId = (kind: Kind) =>
   `(SELECT 1 + MAX(COALESCE((SELECT MAX(id) FROM ${kind}s), 0),
                    COALESCE((SELECT last_id FROM erased_ids WHERE kind = '${kind}'), 0)))`;
 
@@ -13,7 +15,8 @@ export const NOT_ERASED = "NOT EXISTS (SELECT 1 FROM erased_people WHERE person_
 
 const PERSON = "(SELECT id FROM users WHERE host_user_id = ?)";
 const NOBODY = "(SELECT id FROM users WHERE host_user_id = '')";
-const keepId = (kind: "user" | "post") =>
+/** Run before deleting any: keeps `nextId` above the ids there are now. */
+export const keepId = (kind: Kind) =>
   `INSERT INTO erased_ids (kind, last_id) SELECT '${kind}', COALESCE(MAX(id), 0) FROM ${kind}s WHERE true
    ON CONFLICT (kind) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)`;
 
@@ -56,6 +59,7 @@ export function sqliteErasure(db: SqlDatabase): ErasureRecords {
         run("DELETE FROM feedback_draft_stage WHERE subject = ?", hostUserId),
         run(keepId("post")),
         run(keepId("user")),
+        run(keepId("comment")),
         run(`DELETE FROM posts WHERE author_id = ${PERSON}`, hostUserId),
         run("DELETE FROM users WHERE host_user_id = ?", hostUserId),
       ]);

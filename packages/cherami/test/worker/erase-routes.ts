@@ -416,6 +416,38 @@ export function eraseRoutes(name: string, setup: () => Promise<EraseSubject>) {
       expect((await call("POST", "/api/images", { as: "maya", raw: slow })).status).toBe(500);
       await expectGone("maya", id);
       expect(await subject.rows("post_images")).toEqual([]);
+      expect(put).not.toHaveBeenCalled();
+    });
+
+    it("deletes the file of an upload cut off just after it was stored", async () => {
+      await signIn("maya");
+      const { storage } = subject;
+      // The file is stored, and then nothing of the request runs any more.
+      const key = await new Promise<string>((done) => {
+        const put: FileStorage["put"] = async (id, ...rest) => {
+          await storage.put(id, ...rest);
+          done(id);
+          return new Promise(() => {});
+        };
+        send = handler({ storage: { put, get: (id) => storage.get(id), delete: (ids) => storage.delete(ids) } });
+        void call("POST", "/api/images", { as: "maya", raw: PNG as BodyInit });
+      });
+      expect(await stored(key)).toBe(true);
+      send = handler();
+      await erase("maya");
+      expect(await stored(key)).toBe(false);
+      expect(await subject.rows("post_images")).toEqual([]);
+    });
+
+    it("keeps no file of an upload whose person is erased while it's being stored", async () => {
+      await signIn("maya");
+      const { storage } = subject;
+      const real = storage.put.bind(storage);
+      const put = vi.spyOn(storage, "put").mockImplementation(async (...args) => {
+        await erase("maya");
+        await real(...args);
+      });
+      expect((await call("POST", "/api/images", { as: "maya", raw: PNG as BodyInit })).status).toBe(401);
       expect(put).toHaveBeenCalledOnce();
       expect(await stored(put.mock.calls[0]![0])).toBe(false);
     });
