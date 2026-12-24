@@ -1,35 +1,34 @@
 ---
 title: Overview
-description: Add a feedback board to your project, brand it, and run it on your own Cloudflare account, Node server or Vercel project.
+description: Cher Ami is a feedback board you run yourself, with your name, your colours and your users.
 ---
 
-Cher Ami is a feedback board your project runs itself. People who use your app suggest ideas and vote on them, and you mark what's planned, in progress and done. Each project deploys its own board, usually at `feedback.<your domain>`, as one Cloudflare Worker with one D1 database, on a Node server with a libSQL or Postgres database, or on Vercel with Turso or Postgres. Anyone can read it. People signed in to your app arrive signed in, with no second login.
+People suggest ideas and vote on them. You mark what's planned, in progress and done.
 
-## Start here
+<Layers
+  title="What you run"
+  rows={[
+    ["feedback.lantern.example"],
+    [["The board", "A Cloudflare Worker, Node server or Vercel project"]],
+    [
+      ["Your database", "D1, SQLite, Turso or Postgres"],
+      ["Sign-in", "Your OpenID Connect provider, or your app"],
+    ],
+  ]}
+/>
 
-- [Quick start](/docs/quick-start/): add a board to your project, theme it, sign in and post, in about 15 minutes.
+**New here?** The [quick start](/docs/quick-start/) goes from an empty folder to a post on your own board.
 
-## Guides
-
-- [Write a theme](/docs/guides/theme/) by hand or from your design tokens.
-- [Connect sign-in](/docs/guides/sign-in/) from your app's server, and fix it when it fails.
-- [Moderate the board](/docs/guides/moderation/): admins, statuses, edits and hiding.
-- [Connect an agent](/docs/guides/mcp/) to read the board over MCP.
-- [Install and upgrade](/docs/guides/upgrade/) a release.
-- [Deploy on a Node server](/docs/guides/node/) instead of Cloudflare: Docker, Fly, Railway, Render or any VPS.
-- [Deploy on Vercel](/docs/guides/vercel/) as a Vercel Function with Turso or Postgres.
-- [Write a database adapter](/docs/guides/database-adapter/) or [an auth adapter](/docs/guides/auth-adapter/).
-
-## Reference
-
-- [Configuration](/docs/reference/configuration/): every field in `cherami.config.ts`.
-- [The cherami command](/docs/reference/cli/), including `cherami migrate`.
-- [Theme variables](/docs/reference/theme-variables/) and [page parts](/docs/reference/page-parts/).
-- [Adapter interfaces](/docs/reference/adapters/).
-- [Releases](/docs/reference/releases/): versions and what counts as a breaking change.
-
-## Explanation
-
-- [How sign-in works](/docs/explanation/sign-in/).
+| You want to                 | Read                                                                                                 |
+| --------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Choose how people sign in   | [Choose how people sign in](/docs/guides/sign-in/)                                                   |
+| Put the board online        | [Cloudflare](/docs/guides/cloudflare/), [Node](/docs/guides/node/) or [Vercel](/docs/guides/vercel/) |
+| Match your app's look       | [Write a theme](/docs/guides/theme/)                                                                 |
+| Manage posts                | [Moderate the board](/docs/guides/moderation/)                                                       |
+| Take images and comments    | [Images](/docs/guides/images/) and [comments](/docs/guides/comments/)                                |
+| Tell your server of changes | [Send webhooks](/docs/guides/webhooks/)                                                              |
+| Upgrade, back up or restore | [Upgrade and back up](/docs/guides/upgrade/)                                                         |
+| Look up a setting           | [Configuration](/docs/reference/configuration/)                                                      |
+| Fix sign-in                 | [Sign-in problems](/docs/reference/sign-in-errors/)                                                  |
 
 The [source is on GitHub](https://github.com/woostack-labs/cherami).

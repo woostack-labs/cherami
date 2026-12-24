@@ -1,63 +1,40 @@
 ---
 title: Connect an agent
-description: Point Claude, Codex or another MCP client at your board's /mcp address so it can read posts, statuses and votes.
+description: Let Claude, Codex or another MCP client read your board's posts, statuses and votes.
 ---
-
-Every board serves a read-only [MCP](https://modelcontextprotocol.io/) server at `/mcp`. An agent connected to it can list the most-voted or newest requests, filter them by status, search them by words and open one post. There's nothing to set up and nothing to sign in to: the agent sees exactly what a signed-out visitor sees on the board.
-
-## Add the board to your agent
-
-The address is your board's `url` followed by `/mcp`, such as `https://feedback.lantern.example/mcp`, or `https://lantern.example/feedback/mcp` for a board on a path. It uses MCP's Streamable HTTP transport and needs no credentials.
-
-For Claude Code:
 
 ```sh
 claude mcp add --transport http lantern-feedback https://feedback.lantern.example/mcp
 ```
 
-Other tools take a JSON config. Most accept this shape; check your tool's docs for where the file lives:
+Boards with [signed handoffs](/docs/guides/sign-in/), and read-only boards, serve a read-only [MCP](https://modelcontextprotocol.io/) server at their `url` plus `/mcp`. It needs no credentials. Boards that use OpenID Connect answer 404 there, because only signed-in people can read them.
+
+Most other MCP clients take config like this:
 
 ```json
 {
   "mcpServers": {
-    "lantern-feedback": {
-      "type": "http",
-      "url": "https://feedback.lantern.example/mcp"
-    }
+    "lantern-feedback": { "type": "http", "url": "https://feedback.lantern.example/mcp" }
   }
 }
 ```
 
-**Check:** ask the agent "What's the most-voted request on the Lantern board?" It calls `list_posts` and answers with the post at the top of the board's Top list.
+**Check:** ask "What's the most-voted request on the Lantern board?" The answer matches the board's **Top** list.
 
-## What the tools return
+## Tools
 
-The server has three tools, all read-only.
+| Tool         | Takes                               | Returns                                                                |
+| ------------ | ----------------------------------- | ---------------------------------------------------------------------- |
+| `list_posts` | `sort`, `status`, `query`, `cursor` | Up to 50 posts, and `nextCursor` for the next page                     |
+| `get_post`   | `id`                                | One post with its details, and its first 100 comments if they're on    |
+| `board_info` | nothing                             | The board's name and address, and each status with its number of posts |
 
-| Tool         | Takes                                                                                                                       | Returns                                                                                                                                                           |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_posts` | `sort` (`top`, `trending`, the most votes in the last 7 days, or `new`), `status` (one status, or `all`), `query`, `cursor` | Up to 50 posts in the board's own order, and `nextCursor`. Pass `nextCursor` back as `cursor` for the next page; it's null on the last one.                       |
-| `get_post`   | `id`                                                                                                                        | One post with its full details, or the error "Post \{id\} not found." for a post that doesn't exist or is hidden.                                                 |
-| `board_info` | nothing                                                                                                                     | The board's `name`, `origin` and `url` (its address), each status with its `id`, its name on this board (`label`) and its `postCount`, and the total `postCount`. |
+`sort` is `top`, `trending` (most votes in the last 7 days) or `new`. `status` is one status, or `all`. `query` finds posts with every word in the title or details, up to 200 characters.
 
-Each post has its `id`, `title`, `status`, `statusLabel` (the status's name on this board, such as "Shipped" for `done`), `voteCount`, `createdAt` and `url`, the post's page on the board. `list_posts` gives an `excerpt` of the details, their first paragraph; `get_post` gives the full `details`. On a board with [comments](/docs/guides/comments/) on, each post with comments has its `commentCount`, and `get_post` gives the post's first 100 `comments`, oldest first, each with its `author`, `body`, `createdAt` and `admin: true` for an admin's, and `moreComments: true` when there are more.
+## What agents can't do
 
-`query` finds posts that have every word of it in their title or details, ignoring case, such as `dark mode`. It's at most 200 characters; leave it out or empty to list everything.
+The server answers everyone as a signed-out visitor, even with a session cookie. Agents never see hidden posts or comments, who voted, or who changed a post. They can't post, comment, vote or moderate.
 
-## What agents can't see
+Each address can make 60 requests a minute. Over that, `/mcp` answers 429 with `retry-after`.
 
-The server answers every request as a signed-out visitor, even when the request carries someone's session cookie or a token. So agents never see:
-
-- hidden posts, in lists, counts or `get_post`, and hidden comments;
-- who voted for what, or who changed a post and when;
-- anything else only admins see.
-
-Agents can't post, comment, vote, change a status or hide a post.
-
-## Limits
-
-Each IP address can make 60 requests to `/mcp` a minute. A connection starts with a couple of requests, then makes one per tool call. Over the limit, `/mcp` answers 429 with a `retry-after` header giving the seconds until the next minute.
-
-## Turn it off
-
-To stop serving `/mcp`, set `mcp: false` in `cherami.config.ts` and deploy. `/mcp` then answers 404. See the [configuration reference](/docs/reference/configuration/).
+To turn it off, set `mcp: false` in `cherami.config.ts` and deploy.

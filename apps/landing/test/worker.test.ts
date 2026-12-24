@@ -42,6 +42,14 @@ describe("site Worker", () => {
     }
   });
 
+  it("redirects a moved page, with or without its slash", async () => {
+    for (const path of ["/docs/explanation/sign-in/", "/docs/explanation/sign-in"]) {
+      const response = await get(`https://cherami.example${path}`);
+      assert.equal(response.status, 308);
+      assert.equal(response.headers.get("location"), "https://cherami.example/docs/reference/sign-in/");
+    }
+  });
+
   it("never redirects off the site, whatever the path", async () => {
     const paths = [
       "//docs",

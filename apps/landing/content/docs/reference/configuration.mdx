@@ -5,8 +5,6 @@ description: Every field in cherami.config.ts, with its type, default and effect
 
 import LabelsTable from "../../../src/components/LabelsTable.astro";
 
-A board's settings live in `cherami.config.ts`, beside its `wrangler.jsonc`. The file default-exports a `defineConfig` call:
-
 ```ts title="cherami.config.ts"
 import { defineConfig } from "cherami/config";
 
@@ -17,187 +15,139 @@ export default defineConfig({
   logo: { src: "./logo.svg", srcDark: "./logo-dark.svg", alt: "" },
   favicon: "./favicon.svg",
   backLink: { label: "Back to Lantern", href: "https://lantern.example" },
-  newPostNote: {
-    text: "Found a bug?",
-    link: { label: "Tell Lantern support", href: "https://lantern.example/support" },
-  },
   theme: "./theme.css",
-  customCss: "./custom.css",
-  files: ["./fonts/lantern-sans.woff2"],
-  colorScheme: "system",
-  mcp: true,
-  images: false,
   comments: "signed-in",
   labels: { statuses: { done: "Shipped" } },
-  host: {
-    name: "Lantern",
-    signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
-    adminUserIds: ["user_123"],
+  oidc: {
+    freshBoard: true,
+    environment: "production",
+    mode: "standalone",
+    issuer: "https://id.lantern.example",
+    clientId: "lantern-feedback-web",
+    clientSecretEnv: "BOARD_OIDC_CLIENT_SECRET",
+    approvedSubjects: ["reader-001"],
   },
 });
 ```
 
-The config is read twice: by `cherami build`, which copies the brand files, and by `createWorker` when the Worker starts. Both check it, so a mistake fails the build before it reaches a deploy.
-
-Local paths are relative to `cherami.config.ts`. Each local file is served from `/brand/` under the board's address, under its own file name, so two brand files can't share a name. An absolute URL (`https://…`) or a `data:` URL is used as it is.
-
-## Where the board lives
-
-`url` is the board's public address, and the one setting that says where it lives. It's either its own host or a path on an existing one:
-
-```ts
-url: "https://feedback.lantern.example", // its own host: a Custom Domain on Workers
-url: "https://lantern.example/feedback", // a path on Lantern's site: a zone route on Workers
-```
-
-Everything follows it: the pages and their links, the prebuilt UI's files and your brand files (`/feedback/brand/theme.css`), the API (`/feedback/api/…`), `/mcp` (`/feedback/mcp`), image URLs, the session cookie and sign-in. For a legacy board, moving the board means changing `url` and its route. An OIDC board’s database is bound to its initial URL and cannot move this way. At a path, the board answers only under it: `/feedback` redirects to `/feedback/` (307, keeping the query), and nothing at the root of the host is the board's. [Serve the board on a path](/docs/guides/path/) shows the routes.
-
-The address must be an `http(s)` URL with no query, fragment or user info. Its path, if any, is made of letters, digits, `-`, `_` and `.`: no `.` or `..` segments, no empty segments, and no other character, such as `;`, `,`, `*`, a space or a percent-escape (`;` and `,` would cut the session cookie's `Path` short, and `*` is a wildcard in a route pattern). The message names the character it refuses. A trailing slash is dropped, and the path keeps its case, so `/Feedback` is a different board from `/feedback`.
-
-For legacy signed handoffs, the address is also the [token's audience](/docs/explanation/sign-in/#the-token), the only place your app may [send people back to](/docs/explanation/sign-in/#why-a-fragment-and-a-post), and what [the session cookie](/docs/explanation/sign-in/#the-session) is limited to.
+`cherami build` and the board both check the file, so a mistake stops the build. It's in your repository: never put a secret in it.
 
 ## Board
 
-| Field         | Type                                              | Default    | Effect                                                                                                                                                                                                                                                                                                                                                |
-| ------------- | ------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `url`         | `string`                                          | none       | The board's public address: its own host, such as `https://feedback.lantern.example`, or a path on an existing one, such as `https://lantern.example/feedback`. Required with `host`: it's the sign-in token's audience and the only place sign-in returns to. Writes must come from its origin. See [Where the board lives](#where-the-board-lives). |
-| `origin`      | `string`                                          | none       | The setting before `url`, for a board at the root of its host. It still works, but can't have a path; set `url` or `origin`, not both.                                                                                                                                                                                                                |
-| `name`        | `string`                                          | required   | The product name in the header and the page title. Also the app name in "Sign in with \{app\}" unless `host.name` is set.                                                                                                                                                                                                                             |
-| `label`       | `string`                                          | none       | A quiet label beside the name, such as "Feedback". Also starts the page title.                                                                                                                                                                                                                                                                        |
-| `colorScheme` | `"system"`, `"light"` or `"dark"`                 | `"system"` | `"system"` follows the visitor's setting. `"light"` or `"dark"` forces one.                                                                                                                                                                                                                                                                           |
-| `backLink`    | `{ label, href }`                                 | none       | A link back to your app in the header.                                                                                                                                                                                                                                                                                                                |
-| `newPostNote` | `{ text, link? }`                                 | none       | A short note at the top of the New post sheet, above the Title field, such as "Found a bug? Tell Lantern support". See [The New post note](#the-new-post-note).                                                                                                                                                                                       |
-| `poweredBy`   | `boolean`                                         | none       | Deprecated and ignored: every page shows the "Powered by Cher Ami" notice, which the [license](/docs/reference/license/) requires. The board logs a warning when it's set.                                                                                                                                                                            |
-| `labels`      | object                                            | `{}`       | Changes any text on the board. See [Labels](#labels).                                                                                                                                                                                                                                                                                                 |
-| `mcp`         | `boolean`                                         | `true`     | Serves the read-only MCP server at `/mcp` under the board's address, so agents can read the board. `false` answers 404 there. See [Connect an agent](/docs/guides/mcp/).                                                                                                                                                                              |
-| `images`      | `boolean`                                         | `false`    | Lets signed-in people attach up to 4 images to a new post. Needs file storage: an R2 bucket bound as `IMAGES` on a Worker, or `storage` on a Node server or Vercel. Turning it off later stops new uploads only. See [Turn on image uploads](/docs/guides/images/).                                                                                   |
-| `appDetails`  | `boolean`                                         | `false`    | Lets your app open drafts with optional private details. Needs HTTPS, sign-in and migration `0007_private_app_details.sql`. See [Open a feedback draft with app details](/docs/guides/feedback-drafts/).                                                                                                                                              |
-| `comments`    | `false`, `"signed-in"`, `"authors"` or `"admins"` | `false`    | Who can comment on posts: anyone signed in, the post's author and the admins, or the admins only. `false` turns comments off everywhere. Needs the `0006_comments.sql` migration. See [Turn on comments](/docs/guides/comments/).                                                                                                                     |
-| `webhooks`    | `{ url, events?, secret }[]`                      | none       | Sends a signed `POST` to each URL when posts change: created, edited, a new status, hidden or unhidden, or an image's removal made final, and when comments are added, deleted, hidden or unhidden. See [Webhooks](#webhooks) and [Send webhooks](/docs/guides/webhooks/).                                                                            |
+| Field         | Type                                              | Default    | Effect                                                                     |
+| ------------- | ------------------------------------------------- | ---------- | -------------------------------------------------------------------------- |
+| `url`         | `string`                                          | none       | [The board's address](#where-the-board-lives). Needed for sign-in.         |
+| `origin`      | `string`                                          | none       | The old name for `url`, without a path. Set one of them.                   |
+| `name`        | `string`                                          | required   | Your app's name, in the header and page title                              |
+| `label`       | `string`                                          | none       | Text beside the name, such as "Feedback"                                   |
+| `colorScheme` | `"system"`, `"light"` or `"dark"`                 | `"system"` | Follows the visitor's system, or forces one                                |
+| `backLink`    | `{ label, href }`                                 | none       | A link to your app in the header                                           |
+| `newPostNote` | `{ text, link? }`                                 | none       | A line above the New post form                                             |
+| `labels`      | object                                            | `{}`       | [Changes any text](#labels)                                                |
+| `mcp`         | `boolean`                                         | `true`     | Serves [`/mcp`](/docs/guides/mcp/). Always off with `oidc`.                |
+| `images`      | `boolean`                                         | `false`    | [Image uploads](/docs/guides/images/). Needs storage.                      |
+| `comments`    | `false`, `"signed-in"`, `"authors"` or `"admins"` | `false`    | [Who can comment](/docs/guides/comments/)                                  |
+| `appDetails`  | `boolean`                                         | `false`    | [Drafts with app details](/docs/guides/feedback-drafts/). Not with `oidc`. |
+| `webhooks`    | list                                              | none       | [Your endpoints](#webhooks)                                                |
+| `oidc`        | object                                            | none       | [OpenID Connect sign-in](#openid-connect)                                  |
+| `host`        | object                                            | none       | [Sign-in through your app](#signed-handoffs)                               |
+| `poweredBy`   | `boolean`                                         | none       | Ignored. [Every page keeps the notice.](/docs/reference/license/)          |
 
-`backLink` has two fields:
+With neither `oidc` nor `host`, the board is read-only.
 
-| Field            | Type     | Effect                                    |
-| ---------------- | -------- | ----------------------------------------- |
-| `backLink.label` | `string` | The link text, such as "Back to Lantern". |
-| `backLink.href`  | `string` | Where it goes.                            |
+| Field                    | Type     | Default  | Effect                                    |
+| ------------------------ | -------- | -------- | ----------------------------------------- |
+| `backLink.label`         | `string` | required | The link's text                           |
+| `backLink.href`          | `string` | required | Where it goes                             |
+| `newPostNote.text`       | `string` | required | The note, such as "Found a bug?"          |
+| `newPostNote.link`       | object   | none     | A link after it, which opens in a new tab |
+| `newPostNote.link.label` | `string` | required | The link's text                           |
+| `newPostNote.link.href`  | `string` | required | A full `http(s)` address                  |
 
-### The New post note
-
-`newPostNote` puts one line at the top of the New post sheet, above the Title field, so people read it before they start typing. Use it to send something elsewhere, such as bug reports to your support page:
+### Where the board lives
 
 ```ts
-newPostNote: {
-  text: "Found a bug?",
-  link: { label: "Tell Lantern support", href: "https://lantern.example/support" },
-},
+url: "https://feedback.lantern.example", // its own hostname
+url: "https://lantern.example/feedback", // a path of your site
 ```
 
-The sheet shows "Found a bug? Tell Lantern support", in the same muted small text as "Posting as", with only the link's words underlined. The link opens in a new tab, so a draft in the sheet stays. An admin's Edit post sheet doesn't show the note. Without `newPostNote`, the sheet is the same as before. Custom CSS can restyle it through `data-ca="post-note"`.
+Everything uses this address: pages, files, the API, `/mcp`, cookies and sign-in. A path can have letters, digits, `-`, `_` and `.`, and its case matters. A slash at the end is dropped.
 
-| Field                    | Type     | Default  | Effect                                                                                                                     |
-| ------------------------ | -------- | -------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `newPostNote.text`       | `string` | required | The note's text, such as "Found a bug?". Plain text.                                                                       |
-| `newPostNote.link`       | object   | none     | A link after the text. Leave it out for a note with no link.                                                               |
-| `newPostNote.link.label` | `string` | required | The link's words, such as "Tell Lantern support".                                                                          |
-| `newPostNote.link.href`  | `string` | required | Where it goes. Must be a full `http(s)` address, such as `https://lantern.example/support`; anything else stops the build. |
+A board with `oidc` can't change its `url` later, because its database is tied to it.
 
 ## Brand files
 
-| Field       | Type                      | Default | Effect                                                                                                                                    |
-| ----------- | ------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `logo`      | `{ src, srcDark?, alt? }` | none    | The logo in the header.                                                                                                                   |
-| `favicon`   | `string`                  | none    | The page's icon.                                                                                                                          |
-| `theme`     | `string`                  | none    | Your `theme.css`, which sets any `--ca-*` variable. It always wins over the defaults. See [Write a theme](/docs/guides/theme/).           |
-| `customCss` | `string`                  | none    | CSS loaded last, for changes the theme variables don't cover. It can target the [page parts](/docs/reference/page-parts/).                |
-| `files`     | `string[]`                | `[]`    | Other local files to serve beside the theme, such as fonts. The theme loads them by file name, for example `url("./lantern-sans.woff2")`. |
+| Field          | Type                      | Default  | Effect                                                             |
+| -------------- | ------------------------- | -------- | ------------------------------------------------------------------ |
+| `logo`         | `{ src, srcDark?, alt? }` | none     | The logo in the header                                             |
+| `logo.src`     | `string`                  | required | The image                                                          |
+| `logo.srcDark` | `string`                  | none     | The image for dark mode                                            |
+| `logo.alt`     | `string`                  | `""`     | Its text alternative. Leave empty when the name beside it says it. |
+| `favicon`      | `string`                  | none     | The page's icon                                                    |
+| `theme`        | `string`                  | none     | Your [theme](/docs/guides/theme/)                                  |
+| `customCss`    | `string`                  | none     | CSS that loads last                                                |
+| `files`        | `string[]`                | `[]`     | Other files the theme uses, such as fonts                          |
 
-`logo` has three fields:
+Paths are relative to the config. Each local file is served from `/brand/` under its own name, so two can't share one. Full and `data:` URLs are used as they are.
 
-| Field          | Type     | Default  | Effect                                                                                                         |
-| -------------- | -------- | -------- | -------------------------------------------------------------------------------------------------------------- |
-| `logo.src`     | `string` | required | The logo image.                                                                                                |
-| `logo.srcDark` | `string` | none     | A version for dark mode. With `colorScheme: "system"`, the browser picks it when the visitor's system is dark. |
-| `logo.alt`     | `string` | `""`     | The image's alternative text. Leave it empty when the name beside it says the same thing.                      |
+## OpenID Connect
 
-## Webhooks
+[Connect your OpenID Connect provider](/docs/guides/openid-connect/) shows how to choose these:
 
-`webhooks` lists your own endpoints for the board to tell when posts change. Without it, the board sends nothing. [Send webhooks](/docs/guides/webhooks/) covers the events, what each one holds and how to verify them.
+| Field                   | Type                                              | Default                   | Effect                                                            |
+| ----------------------- | ------------------------------------------------- | ------------------------- | ----------------------------------------------------------------- |
+| `oidc.freshBoard`       | `true`                                            | required                  | Confirms the database is new and only for this board              |
+| `oidc.environment`      | `string`                                          | required                  | A lasting name for this environment: letters, digits, `-` and `_` |
+| `oidc.mode`             | `"standalone"` or `"app-linked"`                  | required                  | Who decides who has access                                        |
+| `oidc.issuer`           | `string`                                          | required                  | The provider's exact `https` issuer                               |
+| `oidc.clientId`         | `string`                                          | required                  | This board's confidential client                                  |
+| `oidc.clientSecretEnv`  | `string`                                          | required                  | The name of the variable with its secret, never the secret        |
+| `oidc.clientAuth`       | `"client_secret_basic"` or `"client_secret_post"` | `"client_secret_basic"`   | How the board signs in to the provider                            |
+| `oidc.endpointOrigins`  | `string[]`                                        | `[]`                      | Other `https` origins the provider's endpoints use                |
+| `oidc.approvedSubjects` | `string[]`                                        | required for `standalone` | Everyone with access, by `sub`                                    |
+| `oidc.appName`          | `string`                                          | required for `app-linked` | The app's name                                                    |
+| `oidc.eligibilityClaim` | `string`                                          | required for `app-linked` | The ID token claim that must be `true`                            |
+| `oidc.adminSubjects`    | `string[]`                                        | `[]`                      | Admins, by `sub`. With `standalone`, they must be approved too.   |
 
-```ts
-webhooks: [
-  { url: "https://hooks.lantern.example/cherami", secret: "CHERAMI_WEBHOOK_SECRET" },
-  { url: "https://hooks.lantern.example/roadmap", events: ["post.status_changed"], secret: "ROADMAP_WEBHOOK_SECRET" },
-],
-```
+It needs an `https` `url`, migration `0008_oidc.sql`, and no `host` or `appDetails`.
 
-| Field               | Type       | Default  | Effect                                                                                                                                                                                                                       |
-| ------------------- | ---------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `webhooks[].url`    | `string`   | required | Where to send events. Must be `https`; only a board on `localhost` can send to a `localhost` or `127.0.0.1` URL over `http`, for development. No user name or password in it. Redirects aren't followed.                     |
-| `webhooks[].events` | `string[]` | all      | Which events to send: any of `post.created`, `post.edited`, `post.status_changed`, `post.hidden`, `post.unhidden` and `image.removed`. Left out, every event, including ones added later.                                    |
-| `webhooks[].secret` | `string`   | required | The name of the environment variable (a Worker secret on Cloudflare) holding the signing secret, such as `"CHERAMI_WEBHOOK_SECRET"`. Never the secret itself. The secret is `whsec_` and at least 24 random bytes in base64. |
+## Signed handoffs
 
-[Send webhooks](/docs/guides/webhooks/#add-a-webhook) shows how to set the secret on each platform. A board you serve with `createHandler` gets it from the `env` you pass with its inputs, such as `env: process.env`. A missing or unusable secret stops the board when it starts, naming the webhook.
+For [an existing app that signs people in](/docs/guides/signed-handoffs/):
 
-## Sign-in
-
-Use `oidc` for a new web board with provider sign-in, or `host` for legacy app-signed handoffs. With neither configured, the board is read-only: anyone can read it, and nobody can post or vote.
-
-### Provider sign-in for new web boards
-
-| Field                   | Type                                              | Default                   | Effect                                                                                                                                               |
-| ----------------------- | ------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `oidc`                  | object                                            | none                      | Turns on OpenID Connect for an isolated, fresh board. Requires HTTPS and migration `0008_oidc.sql`. Anonymous board content and `/mcp` are disabled. |
-| `oidc.freshBoard`       | `true`                                            | required                  | Confirms the database is new and exclusive to this board environment.                                                                                |
-| `oidc.environment`      | `string`                                          | required                  | A stable name for this environment, such as `production`.                                                                                            |
-| `oidc.issuer`           | `string`                                          | required                  | Exact HTTPS issuer identifier, as published by the provider.                                                                                         |
-| `oidc.clientId`         | `string`                                          | required                  | The registered confidential client for this board and environment.                                                                                   |
-| `oidc.clientSecretEnv`  | `string`                                          | required                  | Protected server setting that holds the client secret. Never set the secret itself here.                                                             |
-| `oidc.clientAuth`       | `"client_secret_basic"` or `"client_secret_post"` | `"client_secret_basic"`   | The provider's client authentication method.                                                                                                         |
-| `oidc.endpointOrigins`  | `string[]`                                        | `[]`                      | Additional trusted HTTPS origins for this issuer's authorize, token and key endpoints.                                                               |
-| `oidc.mode`             | `"app-linked"` or `"standalone"`                  | required                  | Who sets board access rules.                                                                                                                         |
-| `oidc.appName`          | `string`                                          | required for `app-linked` | The app's display name.                                                                                                                              |
-| `oidc.eligibilityClaim` | `string`                                          | required for `app-linked` | The app-approved claim that must be `true` in the provider's signed ID token for this client.                                                        |
-| `oidc.approvedSubjects` | `string[]`                                        | required for `standalone` | Exact issuer subjects with board access.                                                                                                             |
-| `oidc.adminSubjects`    | `string[]`                                        | `[]`                      | Additional admin grants for eligible subjects.                                                                                                       |
-
-`cherami: OIDC cannot be combined with legacy sign-in or private app drafts` means the new board must leave `host` and `appDetails` unset. Don't change an existing board to use `oidc`. See [Connect sign-in](/docs/guides/sign-in/#openid-connect-for-new-web-boards) for registration, examples and the sign-in check.
-
-### Legacy app-signed handoffs
-
-`host` connects sign-in through your app. [Connect sign-in](/docs/guides/sign-in/#legacy-app-signed-handoffs) explains what your app's server does.
-
-The board checks sign-in tokens with the secret it shares with your app, [`CHERAMI_SECRET`](#cherami_secret), which is never in this file, or with your app's key pair (`host.jwksUrl`), [or both](/docs/explanation/sign-in/#the-secret-or-a-key-pair).
-
-A board with `host` also accepts [launch links from a native app](/docs/guides/native-app/), with no field to set.
-
-| Field               | Type       | Default              | Effect                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------- | ---------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `host`              | object     | none                 | Turns on sign-in. Needs `url`.                                                                                                                                                                                                                                                                                                                                                       |
-| `host.name`         | `string`   | the board's `name`   | The app name in "Sign in with \{app\}" and the other sign-in messages.                                                                                                                                                                                                                                                                                                               |
-| `host.jwksUrl`      | `string`   | none                 | For a [key pair](/docs/guides/sign-in/#use-a-key-pair): where your app publishes its public signing keys (a JSON Web Key Set). Must be a valid URL. Needed unless `CHERAMI_SECRET` is set or an auth adapter gives the board its keys, such as [`jwtAuth({ keys })` in your own Worker](/docs/guides/sign-in/#mount-the-board-in-your-own-worker-with-a-key-pair).                   |
-| `host.issuer`       | `string`   | none                 | The `iss` claim tokens must carry. Optional; recommended with a key pair. Without it, any issuer is accepted.                                                                                                                                                                                                                                                                        |
-| `host.algorithms`   | `string[]` | `["RS256", "ES256"]` | The algorithms the board accepts for tokens signed with a key pair. Public-key algorithms only (`RS*`, `PS*`, `ES*`, `EdDSA`, `Ed25519`); `HS*` and `none` are refused here. HS256 is accepted only with `CHERAMI_SECRET`.                                                                                                                                                           |
-| `host.signInUrl`    | `string`   | required             | Your app's sign-in address. Must contain `{returnTo}`, which the board replaces with the encoded URL to come back to.                                                                                                                                                                                                                                                                |
-| `host.adminUserIds` | `string[]` | `[]`                 | Your app's user IDs (the token's `sub`) for the people who may moderate the board. See [Moderate the board](/docs/guides/moderation/).                                                                                                                                                                                                                                               |
-| `host.autoSignIn`   | `boolean`  | `false`              | Sign people in automatically when they open the board: once per browser session, the board asks `host.signInUrl` "don't prompt" (`prompt=none`) whether they're signed in to your app, and your route answers without its login screen, as `signInHandler` does. `cherami init` turns it on. See [Sign people in automatically](/docs/guides/sign-in/#sign-people-in-automatically). |
+| Field               | Type       | Default              | Effect                                                                                   |
+| ------------------- | ---------- | -------------------- | ---------------------------------------------------------------------------------------- |
+| `host.signInUrl`    | `string`   | required             | Your sign-in route. Must contain `{returnTo}`.                                           |
+| `host.name`         | `string`   | `name`               | The app name in "Sign in with \{app\}"                                                   |
+| `host.adminUserIds` | `string[]` | `[]`                 | [Admins](/docs/guides/moderation/), by your app's user ID                                |
+| `host.autoSignIn`   | `boolean`  | `false`              | [Signs people in on arrival](/docs/guides/signed-handoffs/#sign-people-in-automatically) |
+| `host.jwksUrl`      | `string`   | none                 | Your public keys, for a [key pair](/docs/guides/key-pair/)                               |
+| `host.issuer`       | `string`   | none                 | The `iss` tokens must have. Without it, any is accepted.                                 |
+| `host.algorithms`   | `string[]` | `["RS256", "ES256"]` | Algorithms accepted with a key pair. Public-key ones only.                               |
 
 ### CHERAMI_SECRET
 
-The secret the board shares with your app, for sign-in. It's an environment variable or Worker secret, never a config field, so it stays out of your repository.
+The secret the board shares with your app. Set it where the board runs:
 
-| Where the board runs  | How to set it                                                                                                  |
-| --------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Cloudflare Workers    | `pnpm exec wrangler secret put CHERAMI_SECRET`. For `wrangler dev`, the `CHERAMI_SECRET=` line in `.dev.vars`. |
-| A Node server         | The `CHERAMI_SECRET` environment variable, which `serve` reads. Or pass `secret` to `serve`.                   |
-| Vercel                | `vercel env add CHERAMI_SECRET production`. `createFunction` reads it. Or pass `secret` to `createFunction`.   |
-| Your app's own Worker | The same `CHERAMI_SECRET` binding: `createWorker(config)` reads it from the env, as your sign-in route does.   |
+| Where      | How                                                                             |
+| ---------- | ------------------------------------------------------------------------------- |
+| Cloudflare | `pnpm exec wrangler secret put CHERAMI_SECRET`, or `.dev.vars` on your computer |
+| Node       | The `CHERAMI_SECRET` environment variable                                       |
+| Vercel     | `vercel env add CHERAMI_SECRET production`                                      |
 
-It must be at least 32 bytes, and it's used as it is: its characters are the key, never decoded from base64 or hex. `cherami init` makes 32 random bytes, written as 43 base64url characters. A Worker that passes its own `jwtAuth({ url, host, keys })` as its `auth` adapter passes the secret there too: `secret: env.CHERAMI_SECRET`. An empty `CHERAMI_SECRET` counts as unset.
+It needs at least 32 random bytes, and is used exactly as written.
+
+## Webhooks
+
+| Field               | Type       | Default  | Effect                                                                               |
+| ------------------- | ---------- | -------- | ------------------------------------------------------------------------------------ |
+| `webhooks[].url`    | `string`   | required | Where to send events. Must be `https`, except between `localhost` addresses.         |
+| `webhooks[].events` | `string[]` | all      | [Which events](/docs/reference/webhooks/#events). Without it, also ones added later. |
+| `webhooks[].secret` | `string`   | required | The name of the variable with the signing secret, never the secret                   |
+
+See [Send webhooks](/docs/guides/webhooks/).
 
 ## Labels
-
-`labels` changes any text on the board. Give only the keys you want to change; the rest keep their defaults. `labels.statuses` renames the five statuses and `labels.votes` the word after a vote count, each key by key:
 
 ```ts
 labels: {
@@ -207,45 +157,29 @@ labels: {
 },
 ```
 
-Labels with a `.one` and an `.other` key in the table below take a form for a count of 1 and one for any other count, 0 included. Give either or both. `hiddenNoticeBody`, the note an admin sees on a hidden post, also takes a plain string, used for every count, as it did before it had two forms:
-
-```ts
-labels: {
-  hiddenNoticeBody: {
-    one: "Only admins can see this. Its {n} {votes} is saved for when it’s back.",
-    other: "Only admins can see this. Its {n} {votes} are saved for when it’s back.",
-  },
-},
-```
-
-In the defaults, `{app}` is the app's name (`host.name`, or the board's `name`). Other placeholders, such as `{name}`, `{status}` or `{n}`, are filled in where the text is used; keep them in your own wording.
+Set only what you want to change, and keep placeholders such as `{app}` and `{n}`. Keys that end in `.one` and `.other` are the forms for 1 and for every other count.
 
 <LabelsTable />
 
-The "Powered by Cher Ami" notice has fixed text, so it has no label. `labels.poweredBy` is deprecated and ignored, with the same warning as `poweredBy`.
+`labels.poweredBy` is ignored: the notice has fixed text.
 
 ## Errors
 
-These messages stop `cherami build` or the Worker's start. A Worker gets its bindings with each request, so the last two fail every request (500) and appear in its log. The `webhooks` messages are in [Send webhooks](/docs/guides/webhooks/#errors):
+These stop `cherami build`, or the board when it starts. A Worker answers 500 and logs them. Errors about [sign-in](/docs/reference/sign-in-errors/) and [webhooks](/docs/reference/webhooks/#errors-from-the-board) have their own pages.
 
-| Message                                                                                                                                                                            | Fix                                                                                                                                                                                      |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| cherami: `host` needs `url`, the board's public address (the token audience)                                                                                                       | Set `url`.                                                                                                                                                                               |
-| cherami: set the board's address in `url` or `origin`, not both                                                                                                                    | Keep `url` and remove `origin`.                                                                                                                                                          |
-| cherami: `origin` can't have a path; to serve the board under one, set `url: "\{address\}"` instead                                                                                | Rename `origin` to `url`.                                                                                                                                                                |
-| cherami: `url` must be the board's address, such as https://feedback.example.com or https://example.com/feedback                                                                   | Use a full `http(s)` URL. The other `url` messages name what's wrong: a query, a fragment, user info, a backslash, an empty, `.` or `..` path segment, or a character a path can't have. |
-| cherami: `newPostNote.link.href` must be a full http(s) address, such as https://example.com/issues                                                                                | Use the full address, starting with `https://`, such as `https://lantern.example/support`.                                                                                               |
-| cherami: `host.signInUrl` must contain \{returnTo\}, where the board puts its return URL                                                                                           | Add `{returnTo}` to `host.signInUrl`.                                                                                                                                                    |
-| cherami: `host.jwksUrl` is not a valid URL                                                                                                                                         | Use a full URL, such as `https://lantern.example/.well-known/jwks.json`.                                                                                                                 |
-| cherami: `host.algorithms` accepts public-key algorithms only (got \{algorithms\})                                                                                                 | Remove `HS256` and other shared-secret algorithms from `host.algorithms`.                                                                                                                |
-| cherami: brand file not found: \{path\}                                                                                                                                            | Check the path, relative to `cherami.config.ts`.                                                                                                                                         |
-| cherami: two brand files share the name \{name\}                                                                                                                                   | Rename one: every brand file is served from `/brand/` under its file name.                                                                                                               |
-| cherami: \{path\} has no default export (export default defineConfig(\{…\}))                                                                                                       | Export the config as the file's default export.                                                                                                                                          |
-| cherami: can't load \{path\}: TypeScript configs need Node 22.18 or later                                                                                                          | Upgrade Node.                                                                                                                                                                            |
-| cherami: `images` is on, but the board has no file storage. Bind an R2 bucket as IMAGES in wrangler.jsonc, or turn `images` off.                                                   | On a Worker: bind a bucket as `IMAGES`, or set `images: false`. See [Turn on image uploads](/docs/guides/images/).                                                                       |
-| cherami: `images` is on, but the board has no file storage. Pass `storage`, such as s3Storage from cherami/s3 or vercelBlobStorage from cherami/vercel-blob, or turn `images` off. | On a Node server or Vercel: pass `storage` to `serve` or `createFunction`, or set `images: false`. See [Turn on image uploads](/docs/guides/images/).                                    |
-| cherami: `images` is on, but the database adapter doesn't store images (it has no `images`).                                                                                       | Give your database adapter `images`, or set `images: false`.                                                                                                                             |
-| cherami: `comments` must be false, "signed-in", "authors" or "admins" (got \{value\})                                                                                              | Use one of the four values. See [Turn on comments](/docs/guides/comments/).                                                                                                              |
-| cherami: `comments` is on, but the database adapter doesn't store comments (it has no `comments`).                                                                                 | Give your database adapter `comments`, or set `comments: false`.                                                                                                                         |
-
-A missing or short `CHERAMI_SECRET` stops the board too: see [The board doesn't start](/docs/guides/sign-in/#the-board-doesnt-start).
+- ``cherami: `host` needs `url`, the board's public address (the token audience)``
+- ``cherami: set the board's address in `url` or `origin`, not both``
+- ``cherami: `origin` can't have a path; to serve the board under one, set `url: "…"` instead``
+- ``cherami: `url` must be the board's address, such as https://feedback.example.com or https://example.com/feedback``: use a full address with no query or `#`. Similar messages name the part that's wrong.
+- ``cherami: `newPostNote.link.href` must be a full http(s) address, such as https://example.com/issues``
+- ``cherami: `host.signInUrl` must contain {returnTo}, where the board puts its return URL``
+- ``cherami: `host.jwksUrl` is not a valid URL``
+- ``cherami: `host.algorithms` accepts public-key algorithms only (got …)``: remove `HS256`. A shared secret goes in `CHERAMI_SECRET`.
+- `cherami: brand file not found: …`: paths are relative to the config.
+- `cherami: two brand files share the name …`: rename one.
+- `cherami: … has no default export (export default defineConfig({…}))`
+- `cherami: can't load …: TypeScript configs need Node 22.18 or later`
+- ``cherami: `images` is on, but the board has no file storage.``: [add storage](/docs/guides/images/), or turn `images` off.
+- ``cherami: `images` is on, but the database adapter doesn't store images (it has no `images`).``
+- ``cherami: `comments` must be false, "signed-in", "authors" or "admins" (got …)``
+- ``cherami: `comments` is on, but the database adapter doesn't store comments (it has no `comments`).``

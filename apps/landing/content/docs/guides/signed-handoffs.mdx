@@ -1,0 +1,151 @@
+---
+title: Connect an existing app
+description: Let people signed in to your app arrive on the board signed in, with one shared secret and one route.
+---
+
+<Callout title="For existing apps">
+  Starting a new web board? Use [OpenID Connect](/docs/guides/openid-connect/). Signed handoffs are for an app that
+  already signs people in on its own server, and for boards that use them today.
+</Callout>
+
+```ts
+import { signInHandler } from "cherami/host";
+
+// GET /feedback/sign-in?return_to=…
+const feedbackSignIn = signInHandler({
+  boardUrl: "https://feedback.lantern.example", // exactly the board's url
+  secret: env.CHERAMI_SECRET,
+  // Who's signed in to your app, or null when nobody is.
+  getUser: async (request) => {
+    const user = await currentUser(request);
+    return user ? { id: user.id, name: user.displayName } : null;
+  },
+  // Someone signed out: through your app's own sign-in, then back to returnHere.
+  signIn: (request, returnHere) =>
+    Response.redirect(new URL(`/login?next=${encodeURIComponent(returnHere)}`, request.url).href, 303),
+});
+```
+
+That route, in your app, is most of the work. You need a board with its `url` set, and an app server that can add a route: a Worker, Node 22.18 or later, or Vercel. To see both sides running, look at the repository's [demo host](https://github.com/woostack-labs/cherami/tree/main/examples/demo-host).
+
+## 1. Share a secret
+
+`cherami init` with sign-in on already made one, in the board's `.dev.vars`. Otherwise:
+
+```sh
+node -e "console.log(crypto.randomBytes(32).toString('base64url'))"
+```
+
+Set the same value as `CHERAMI_SECRET` on [the board](/docs/reference/configuration/#cherami_secret) and in your app's secret settings. Anyone who has it can sign in as anyone, so keep it out of git, out of `cherami.config.ts` and out of logs. It must be at least 32 random bytes.
+
+To copy it from `.dev.vars` to a deployed Worker without showing it:
+
+```sh
+grep '^CHERAMI_SECRET=' .dev.vars | cut -d= -f2- | pnpm exec wrangler secret put CHERAMI_SECRET
+```
+
+## 2. Add the route
+
+In your app, install the same release as the board, then add the route at the top of this page:
+
+```sh
+pnpm add github:woostack-labs/cherami#v0.10.0
+```
+
+`feedbackSignIn` takes a `Request` and returns a `Promise<Response>`. Return it from a Worker or Vercel route, or in Hono: `app.get("/feedback/sign-in", (c) => feedbackSignIn(c.req.raw))`. On a plain Node server, make a `Request` first.
+
+For each request it:
+
+1. Checks that `return_to` is a page on exactly your board. If it isn't, it answers 400 and redirects nowhere.
+2. Asks `getUser`. When that's null, it returns what `signIn` returns.
+3. Sends the person back to the board with a token that works once, for 2 minutes at most.
+
+Get these right:
+
+- `getUser` must return null when nobody is signed in. Otherwise anyone who opens the route gets a token.
+- `id` is your app's lasting ID for the person, up to 255 characters. Only it and `name`, shown on their posts, reach the board.
+- `returnHere` comes from the request's URL. Behind a proxy, check that your server sees the public address.
+
+## 3. Point the board at it
+
+```ts title="cherami.config.ts"
+url: "https://feedback.lantern.example",
+host: {
+  signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
+},
+```
+
+Deploy both, then select **Sign in** on the board.
+
+**Check:** you're back on the same page, with "Signed in as" and your name. Then test the rest, with the secret in the environment or `.dev.vars`:
+
+```sh
+pnpm exec cherami check https://feedback.lantern.example
+```
+
+Every line should say `pass` or `skip`. [Sign-in problems](/docs/reference/sign-in-errors/#what-cherami-check-reports) has the fix for each `FAIL`.
+
+## Sign people in automatically
+
+With `autoSignIn`, someone signed in to your app is signed in on the board as soon as they open it. `cherami init` turns it on:
+
+```ts title="cherami.config.ts"
+host: {
+  signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
+  autoSignIn: true,
+},
+```
+
+The board opens your route once per browser session with `prompt=none`, which means "don't show a login screen". `signInHandler` answers it. If you wrote the route yourself, it must answer `prompt=none` without showing your login screen. Otherwise, signed-out visitors land on that screen as soon as they open the board.
+
+**Check:** close every private window, then use a new one for each test. An ordinary new window shares your session, and signing out on the board uses up that session's one try.
+
+- Signed in to your app, open the board: you're signed in after one quick redirect.
+- Signed out of your app, open the board: it shows **Sign in**, never your login screen.
+
+## Build the route yourself
+
+Use the parts of `signInHandler` when your sign-in can't fit one handler. `handoffRedirect` checks `return_to` and makes the address to go back to:
+
+```ts
+import { handoffRedirect, isNoPrompt } from "cherami/host";
+
+const user = await currentUser(request);
+if (!user && !isNoPrompt(request)) return Response.redirect(loginUrl(request.url), 303);
+const location = await handoffRedirect({
+  returnTo: url.searchParams.get("return_to"),
+  boardUrl: "https://feedback.lantern.example",
+  user: user ? { id: user.id, name: user.displayName } : null, // null answers "not signed in"
+  secret: env.CHERAMI_SECRET,
+});
+if (!location) return new Response("Not a sign-in from the feedback board", { status: 400 });
+return Response.redirect(location, 303);
+```
+
+When sign-in takes several requests, check at the start and make the token at the end:
+
+```ts
+import { checkReturnTo, mintHandoffToken } from "cherami/host";
+
+const back = checkReturnTo(url.searchParams.get("return_to"), "https://feedback.lantern.example");
+if (!back) return new Response("Not a sign-in from the feedback board", { status: 400 });
+// Keep back.returnTo and back.state through your sign-in, unchanged. Then:
+const token = await mintHandoffToken({
+  boardUrl: "https://feedback.lantern.example",
+  user: { id: user.id, name: user.displayName },
+  state: back.state,
+  secret: env.CHERAMI_SECRET,
+});
+const target = new URL(back.returnTo);
+target.hash = `token=${token}`;
+return Response.redirect(target.href, 303);
+```
+
+Two rules keep this safe:
+
+- **Never redirect, or make a token, for a `return_to` these functions refuse.** Otherwise anyone could send a signed-in person to your route and collect a token for them. Don't write your own check that `return_to` starts with the board's address. `https://feedback.lantern.example.evil.example` starts with it too, and for a board at `https://lantern.example/feedback`, so does `https://lantern.example/feedbackx`.
+- **Pass `state` through unchanged.** It ties the token to the browser tab that asked, so nobody can sign a person in as somebody else with a link.
+
+## Change the secret
+
+Make a new secret, set it on the board and in your app, and deploy both. Nobody is signed out. A sign-in under way at that moment may need a second try.

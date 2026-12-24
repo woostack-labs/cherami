@@ -1,77 +1,203 @@
 ---
-title: Install and upgrade
-description: Install a Cher Ami release tag and move a board to a newer version.
+title: Upgrade and back up
+description: Move a board to a newer release, go back to an older one, and back up or restore its data.
 ---
 
-Cher Ami has no npm package. Each release is a git tag, such as `v1.2.3`, that you install straight from GitHub. The [releases reference](/docs/reference/releases/) explains what a tag holds and what counts as a breaking change.
-
-## Install a release
-
-In the board's folder, install the tag:
-
 ```sh
-pnpm add github:woostack-labs/cherami#v0.10.0
+pnpm exec cherami upgrade   # installs the newest release and prints what changed
+pnpm dev                    # applies the migrations to your local board, to try it
+pnpm run deploy             # applies them to the real database, then deploys
 ```
 
-pnpm records the tag and its commit in your lockfile, so every install gets the same files. The package runs no install scripts, so pnpm 10 doesn't ask you to approve it.
+Read what `cherami upgrade` prints before you go on, especially breaking changes. It never applies migrations or deploys. If `pnpm dev` can't sign you in, [give the local board its own settings](/docs/guides/cloudflare/#1-keep-the-local-board).
 
-Install the same tag in your app's server too if it uses `cherami/host`.
+**Always apply the migrations before the new version starts.** It's safe to run them when there's nothing new. v0.10.0 adds `0009_erase_person.sql`, and every board needs it, even one that never erases anyone, because signing in reads its tables. Until then, `/api/health` reports `database_not_migrated`.
 
-## Upgrade to a new version
+| Where the board runs | Apply the migrations with                                                  |
+| -------------------- | -------------------------------------------------------------------------- |
+| Cloudflare           | `pnpm run deploy`, or `pnpm exec wrangler d1 migrations apply DB --remote` |
+| Node                 | `pnpm run build` and `pnpm run migrate`, before you start it               |
+| Vercel               | The build does it                                                          |
 
-1. In the board's folder, run:
+If your app uses `cherami/host`, install the same release there.
 
-   ```sh
-   pnpm exec cherami upgrade
-   ```
+**Check:** the board loads, and `pnpm exec cherami check <board url>` has no `FAIL`.
 
-   It finds the newest release tag, installs it with your folder's package manager, and prints the [changelog](https://github.com/woostack-labs/cherami/blob/main/CHANGELOG.md) sections between your old version and the new one. Read them: they say what changed and anything you need to update, and `upgrade` calls out breaking changes and new migrations at the end. If you're already on the newest release, it says so and changes nothing.
-
-   To move to a particular version, add `--to vX.Y.Z`.
-
-2. Apply any new database migrations locally, and try the board. The `dev` script that `cherami init` added does both:
-
-   ```sh
-   pnpm dev
-   ```
-
-3. Apply them to the deployed database, then deploy. The `deploy` script does both, in that order:
-
-   ```sh
-   pnpm run deploy
-   ```
-
-   Without the scripts, run the Wrangler commands yourself:
-
-   ```sh
-   pnpm exec wrangler d1 migrations apply DB --remote
-   pnpm exec wrangler deploy
-   ```
-
-`cherami upgrade` never applies migrations or deploys: those stay with you and your project's own deploy process. Always apply the migrations before you deploy. The new Worker expects the new tables, and a migration that's already applied is skipped, so running the command is safe even when a release adds none.
-
-On a Node server, apply them with `pnpm exec cherami migrate` instead of Wrangler, and rebuild with `pnpm exec cherami build`, before the new version starts. See [Deploy on a Node server](/docs/guides/node/#upgrade). On Vercel, the build command does both on every deploy; see [Deploy on Vercel](/docs/guides/vercel/#upgrade).
-
-Keep your app's `cherami/host` on the same tag as the board: run `cherami upgrade` there too, or install the tag `upgrade` printed.
-
-**Check:** `pnpm exec wrangler d1 migrations list DB --remote` reports no migrations left to apply, and the deployed board loads.
-
-## Find out about new releases
-
-Releases are git tags, so no package registry tells you about them. `pnpm exec cherami upgrade --check` only reports: it exits with 0 when you're on the newest release and 2 when there's a newer one, so a scheduled CI job can flag it. [The cherami command](/docs/reference/cli/#cherami-upgrade) has every option and exit code.
-
-To upgrade by hand instead, install the new tag with `pnpm add github:woostack-labs/cherami#vX.Y.Z` and follow steps 2 and 3.
-
-## Migrations
-
-The board's database schema comes with the package, in `node_modules/cherami/dist/migrations`. The quick start's `wrangler.jsonc` points `migrations_dir` there, so Wrangler finds a new release's migrations by itself. Wrangler remembers which ones it applied in a table in the database.
-
-If you use your own database adapter, its migrations are yours to ship and apply. See [Write a database adapter](/docs/guides/database-adapter/#ship-its-migrations).
+To hear about new releases, run `pnpm exec cherami upgrade --check` on a schedule. It exits with 2 when there's one.
 
 ## Go back to an older version
 
-Migrations only move forward, but an older version runs on a newer schema unless the changelog says otherwise. Install the older tag with `pnpm exec cherami upgrade --to vX.Y.Z`, redeploy, and leave the database migrated.
+```sh
+pnpm exec cherami upgrade --to vX.Y.Z
+```
 
-Don't restore a backup to go back: that deletes every post, vote and comment made since. Restore one only if the data itself is damaged. On D1, use [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
+Then deploy, and **leave the database migrated**. An older version runs on a newer database unless the changelog says otherwise. Don't restore a backup to go back: that deletes everything posted since.
 
-A board that signs in with OpenID Connect must stay on v0.9.0 or later. Older versions ignore that setting, so nobody could sign in and anyone could read the posts.
+A board that uses OpenID Connect must stay on v0.9.0 or later. Older versions ignore that setting, so nobody could sign in and anyone could read the posts.
+
+Two things to know between v0.9.0 and v0.10.0:
+
+- **OpenID Connect on Cloudflare.** On v0.9.0, sign-in needs `"compatibility_flags": ["fetch_redirect_error"]` in `wrangler.jsonc` when `compatibility_date` is before 2026-12-22. Remove the flag when you upgrade: the board no longer needs it, and with a later date the local Workers runtime reports it as an error.
+- **Erased people.** Before you go back to v0.9.0, [finish every erase, then wait](/docs/guides/erase-person/#copies-the-board-cant-reach).
+
+## Back up and restore
+
+A backup holds everything on the board, hidden posts and private app details included. Keep it as private as the database.
+
+### D1
+
+```sh
+# Back up. The board can't answer while this runs
+pnpm exec wrangler d1 export DB --remote --output=backup.sql
+
+# Restore. If it offers to add the database to your config, say no
+pnpm exec wrangler d1 create lantern-feedback-restored &&
+  pnpm exec wrangler d1 execute lantern-feedback-restored --remote --file=backup.sql &&
+  pnpm exec wrangler d1 execute lantern-feedback-restored --remote \
+    --command "DELETE FROM sessions; SELECT count(*) FROM posts;"
+```
+
+D1's own [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) can also go back to any minute of the last 7 days, or 30 on a paid plan. It's different: it **overwrites the live database** and drops everything posted since. It prints a bookmark that undoes it, so keep that. If you use it, [close the board](#close-the-board-to-visitors) first all the same, then run these, [erase people again](#restore-a-backup) and open the board:
+
+```sh
+pnpm exec wrangler d1 migrations apply DB --remote
+pnpm exec wrangler d1 execute DB --remote --command "DELETE FROM sessions"
+```
+
+### A SQLite file
+
+```sh
+# Back up, also while the board runs
+sqlite3 -readonly board.db ".backup backup.db"
+
+# Restore to a new file
+test ! -e board-restored.db && cp backup.db board-restored.db &&
+  sqlite3 board-restored.db "DELETE FROM sessions; SELECT count(*) FROM posts;"
+```
+
+Never copy a backup over `board.db`, or delete the `board.db-wal` file next to it: that can hold the newest posts. In [Docker](/docs/guides/node/#in-docker), run the commands in a container that has the volume. Your current folder is `/backup` there, so use `/backup/backup.db` for the backup:
+
+```sh
+docker run --rm -it -v feedback-data:/data -v "$PWD":/backup -w /data alpine sh -c "apk add sqlite && sh"
+```
+
+### Turso
+
+```sh
+# Back up
+turso db shell lantern-feedback .dump > backup.sql
+
+# Restore
+turso db create lantern-feedback-restored &&
+  turso db shell lantern-feedback-restored < backup.sql &&
+  turso db shell lantern-feedback-restored "DELETE FROM sessions; SELECT count(*) FROM posts;"
+```
+
+### Postgres
+
+Use `pg_dump` from the server's version or later, and a direct address, not a pooler's. `NEW_DATABASE_URL` is a new, empty database:
+
+```sh
+# Back up
+pg_dump --format=custom --no-owner --no-privileges --file=board.dump "$DATABASE_URL"
+
+# Restore
+pg_restore --no-owner --no-privileges --exit-on-error --dbname="$NEW_DATABASE_URL" board.dump &&
+  psql "$NEW_DATABASE_URL" -c "DELETE FROM sessions" -c "SELECT count(*) FROM posts"
+```
+
+### Uploaded images
+
+The database doesn't hold image files. Copy the bucket right after each database backup, into a new folder, and keep the two together. This works for R2 and any S3-compatible bucket:
+
+```sh
+# Back up. If the folder is already there, this stops
+mkdir backup-2026-12-24 &&
+  aws s3 sync s3://lantern-feedback-images backup-2026-12-24/images --endpoint-url "$S3_ENDPOINT"
+
+# Restore
+aws s3 sync backup-2026-12-24/images s3://lantern-feedback-images --endpoint-url "$S3_ENDPOINT"
+```
+
+**Never reuse a folder.** `aws s3 sync` doesn't delete files from it, so it would keep the pictures of people erased since the last backup. A restore would put them back in your storage, where no erase finds them.
+
+Even with a new folder, a restore can bring back a few pictures the database has no record of, such as one posted between the two copies. [Find and delete them](/docs/guides/erase-person/#image-files-it-can-leave-behind) once the restore is done.
+
+Keep the file names, because the database finds each image by its name, and keep the bucket private.
+
+**Vercel Blob has no backup steps here**, because `aws s3 sync` can't read it. Restoring the database alone still shows the images whose files are in the store. A file that's gone from the store can't come back, unless you made your own copy of it.
+
+## Restore a backup
+
+Restore only when the data itself is damaged. Everything posted since the backup stays behind in the old database. The steps never change that database, so you can go back to it until you delete it in the last step.
+
+1. **[Close the board](#close-the-board-to-visitors)** to visitors, so nobody posts to the old database or sees someone you erased.
+2. **Restore into a new database** with the commands above, the images first if their files were lost. The last command signs everyone out, so sessions that had ended don't come back, and prints the number of posts. **No number? Stop.** The restore failed, and the old database is as it was. Check the backup's name, and that the new database is new and empty.
+3. If you use [app details](/docs/guides/feedback-drafts/#who-can-read-the-details-and-for-how-long), delete the expired ones from the new database, as that page says.
+4. **Switch the board to the new database**, still closed. This also applies any migration the backup is missing:
+
+   | Where the board runs | Do this                                                                                                          |
+   | -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+   | Cloudflare           | Put the new `database_name` and `database_id` in `wrangler.jsonc`, then `pnpm run deploy`                        |
+   | Node                 | Set `DATABASE_URL` to the new database, such as `file:board-restored.db`. Run `pnpm run migrate`, then start it  |
+   | Vercel               | Change `DATABASE_URL`, and Turso's `DATABASE_AUTH_TOKEN`, in the project's settings, then `vercel deploy --prod` |
+
+5. **Erase people again.** If your app [erases people](/docs/guides/erase-person/), call `erasePerson` for everyone erased since the backup was made, until every call returns. The board keeps no list of them, so your app needs one. Don't do this before step 4: the calls would reach the old database, where these people are already gone, and return as if all was well.
+6. **Open the board**: undo the change from step 1 and deploy. Point your next backup at the new database too.
+7. **Delete the old database** once the new one has proven itself, for a SQLite file with its `-wal` and `-shm` files. Then [delete image files without a record](/docs/guides/erase-person/#image-files-it-can-leave-behind).
+
+**An erase made after the switch misses the old database.** If you go back to it, everyone erased since the switch is back too. Close the board first, switch, and repeat every one of those erases before you open it.
+
+**Check:** `pnpm exec cherami check <board url>` has no `FAIL`, and the newest post from the backup and its images show on the board.
+
+### Close the board to visitors
+
+Change the file that starts the board, and deploy it. Everyone then gets "Back soon" with status 503, and only the route `erasePerson` calls still works. For a board on a path, use the whole path, such as `/feedback/erase-person`.
+
+On Cloudflare:
+
+```ts title="src/worker.ts"
+import { createWorker, type Env } from "cherami";
+import config from "../cherami.config";
+
+const board = createWorker(config);
+
+export default {
+  fetch(request, env, ctx) {
+    if (new URL(request.url).pathname === "/erase-person") return board.fetch!(request, env, ctx);
+    return new Response("Back soon", { status: 503 });
+  },
+} satisfies ExportedHandler<Env>;
+```
+
+If the board runs [in your app's Worker](/docs/guides/own-worker/), do the same where you call `board.fetch`.
+
+On Vercel, rename the default export and add a new one:
+
+```ts title="apps/feedback/api/board.ts"
+const board = createFunction({ config, database });
+
+export default {
+  fetch(request: Request) {
+    if (new URL(request.url).pathname === "/erase-person") return board.fetch(request);
+    return new Response("Back soon", { status: 503 });
+  },
+};
+```
+
+On Node, add this right after `serve`:
+
+```ts title="server.ts"
+import type { RequestListener } from "node:http";
+
+const [answer] = board.server.listeners("request") as RequestListener[];
+board.server.removeAllListeners("request");
+board.server.on("request", (request, response) => {
+  if (request.url === "/erase-person") answer(request, response);
+  else response.writeHead(503).end("Back soon");
+});
+```
+
+If your host checks `/api/health`, pause that check first: the closed board answers it with 503 too, so the host may refuse or restart it.
+
+**Check:** the board's address says "Back soon".

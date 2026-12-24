@@ -1,0 +1,92 @@
+---
+title: Webhook events
+description: Every event the board sends, what it holds, and the errors for webhooks and their receivers.
+---
+
+To set one up, see [Send webhooks](/docs/guides/webhooks/).
+
+## Events
+
+| Event                 | When                                    | Extra field      |
+| --------------------- | --------------------------------------- | ---------------- |
+| `post.created`        | Someone posts                           |                  |
+| `post.edited`         | An admin changes the title or details   |                  |
+| `post.status_changed` | An admin changes the status             | `previousStatus` |
+| `post.hidden`         | An admin hides a post                   |                  |
+| `post.unhidden`       | An admin unhides a post                 |                  |
+| `image.removed`       | A removed image's file has been deleted | `image`          |
+| `comment.created`     | Someone comments                        | `comment`        |
+| `comment.deleted`     | Someone deletes their own comment       | `comment`        |
+| `comment.hidden`      | An admin hides a comment                | `comment`        |
+| `comment.unhidden`    | An admin unhides a comment              | `comment`        |
+
+Votes and locked comments send nothing. `image.removed` comes with the first change to the board at least 30 seconds after the removal, so it can be late on a quiet board. It comes only if the removal wasn't undone.
+
+## Body
+
+```json
+{
+  "id": "msg_4c1f0a9e6b2d4f8a9c3e7b5d1a2f6c8e",
+  "type": "post.status_changed",
+  "timestamp": "2026-12-11T09:30:00.000Z",
+  "board": { "name": "Lantern", "url": "https://feedback.lantern.example" },
+  "post": {
+    "id": 42,
+    "title": "Export history as CSV",
+    "details": "So we can share it with finance.",
+    "status": "planned",
+    "voteCount": 17,
+    "author": { "displayName": "Maya R." },
+    "createdAt": "2026-12-01T14:02:11.000Z",
+    "updatedAt": "2026-12-11T09:30:00.000Z",
+    "hidden": false,
+    "url": "https://feedback.lantern.example/posts/42"
+  },
+  "previousStatus": "open",
+  "actor": { "displayName": "Rae T.", "hostUserId": "user_123", "admin": true }
+}
+```
+
+| Field     | Notes                                                                                                                        |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `id`      | The same as the `webhook-id` header, and the same on a retry                                                                 |
+| `post`    | The post after the change. Can also have `imageCount`, `images`, `commentCount` and `commentsLocked`.                        |
+| `image`   | `{ id }`                                                                                                                     |
+| `comment` | `id`, `body`, `createdAt`, `hidden` and `author`                                                                             |
+| `actor`   | Who made the change. `hostUserId` is your app's ID for them or, with OpenID Connect, a JSON text of `["oidc", issuer, sub]`. |
+
+Statuses are always `open`, `planned`, `in_progress`, `done` or `declined`, whatever your labels say. In TypeScript, use `WebhookPayload` from `cherami/host`.
+
+## Delivery
+
+- Each event gets up to 3 attempts, with waits of 0.5 and 1.5 seconds. Any 2xx within 10 seconds counts as delivered.
+- It's sent after the change is saved, so a slow receiver never delays anyone. On Cloudflare, background work ends after 30 seconds, which can cut the last attempt short.
+- The headers are `webhook-id`, `webhook-timestamp` and `webhook-signature`, as [Standard Webhooks](https://www.standardwebhooks.com/) defines.
+
+## Errors from verifyWebhook
+
+Answer 401 to a `WebhookVerificationError`:
+
+- "Missing webhook headers"
+- "Webhook headers are too long"
+- "Webhook timestamp is too old or too new": over 5 minutes from your server's clock, so an old request can't be replayed.
+- "Webhook body is too long": over 256 KB.
+- "No matching webhook signature": a changed body, or another secret.
+
+A `TypeError` is a mistake in your code:
+
+- "cherami/host: the webhook request's body was already read": pass the request before anything else reads it.
+- "cherami/host: the webhook secret must be `whsec_` and base64, with at least 24 bytes"
+
+## Errors from the board
+
+These stop `cherami build` or the board. Each names the webhook by its place in the list and its host:
+
+- "cherami: … must use https. Only a board on localhost can send to a localhost URL over http, for development."
+- "cherami: … needs a `url`, a full https address such as https://hooks.example.com/cherami"
+- "cherami: … can't have a user name or password in its `url`"
+- "cherami: … needs `secret`, the name of the environment variable holding its secret, such as "CHERAMI_WEBHOOK_SECRET", never the secret itself"
+- "cherami: … has unknown `events` (…). List some of …, or leave `events` out for all of them.", or "has no `events`" for an empty list
+- "cherami: `webhooks` must be a list, such as [\{ url, secret \}]"
+- "cherami: … needs its secret in the … environment variable, which isn't set. Set it as a secret, never in the config."
+- "cherami: … has a secret in … that isn't a webhook secret. Use `whsec_` and at least 24 random bytes in base64, as the Send webhooks guide shows."

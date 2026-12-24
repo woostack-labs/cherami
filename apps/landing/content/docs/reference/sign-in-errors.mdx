@@ -1,0 +1,143 @@
+---
+title: Sign-in problems
+description: What the board's messages, its log and cherami check mean when sign-in fails, and what to change.
+---
+
+import CheckProblems from "../../../src/components/CheckProblems.astro";
+
+| You see                                         | Go to                                                                              |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Trouble on a board with `oidc`                  | [OpenID Connect](#openid-connect)                                                  |
+| "Please sign in again"                          | [Refused tokens](#please-sign-in-again)                                            |
+| "Sign-in isn't available right now"             | [OpenID Connect](#openid-connect) or [key sets](#sign-in-isnt-available-right-now) |
+| Signed out, or your login screen, with no error | [No message](#no-message)                                                          |
+| Error 500, or a server that stops               | [The board doesn't start](#the-board-doesnt-start)                                 |
+
+The board's log has the reason: `pnpm dev` prints it, `pnpm exec wrangler tail` shows it for a deployed Worker, and Node and Vercel keep their own logs. For signed handoffs, start with [`cherami check`](#what-cherami-check-reports).
+
+## OpenID Connect
+
+A failed sign-in logs one line with the step and a code, such as `cherami: sign-in unavailable (exchange: OAUTH_RESPONSE_BODY_ERROR)`:
+
+- **`discovery`**: the board can't reach the provider, or refuses its settings.
+  - Check that the discovery document has exactly your `issuer`, and lists `S256` in `code_challenge_methods_supported`.
+  - Its authorization, token and key addresses must be on the issuer's origin or in `endpointOrigins`.
+  - `OAUTH_RESPONSE_IS_NOT_CONFORM` can mean that the discovery address redirects, which the board never follows. After `exchange`, the same code is about the token or key address.
+  - With the [quick start](/docs/quick-start/), check that Keycloak is running and its certificate hasn't expired.
+- **`exchange`**: the provider refused the code, or the board refused its token. Check the client secret first, then `clientAuth`. The redirect URL and the client must match too.
+- **`storage`**: the database failed. Check that the migrations are applied.
+
+When there's no log line:
+
+- **The board says this account doesn't have access.** The person's `sub` isn't in `approvedSubjects`, the app-linked claim isn't `true`, or the token isn't for this client alone.
+- **It asks you to sign in again.** The sign-in took over 10 minutes, was used already, or came back to a different browser. Start again from the board.
+- **The provider shows an error about the redirect.** Register the board's `url` plus `/api/auth/callback`, exactly.
+- **`board_storage_unavailable`.** The database belongs to another board, or has been used with another `url`, mode, environment, issuer or client. Give this board its own new one.
+
+The configuration errors:
+
+- `cherami: invalid OIDC configuration (…)`: the field in brackets is missing or wrong. See [its row](/docs/reference/configuration/#openid-connect).
+- `cherami: missing protected OIDC client secret`: set the variable named in `clientSecretEnv`.
+- `cherami: database adapter does not support OIDC`: use a built-in adapter, or [add `oidc` to yours](/docs/reference/adapters/#openid-connect).
+- `cherami: OIDC cannot be combined with legacy sign-in or private app drafts`: remove `host` and `appDetails`.
+
+## What cherami check reports
+
+[`cherami check`](/docs/reference/cli/#cherami-check) tests a board with signed handoffs from end to end. With the secret, it also signs a test user in and out:
+
+```sh
+pnpm exec cherami check https://feedback.lantern.example
+```
+
+`skip` isn't a failure: it's a step the check can't test from outside. Each `FAIL` is one of these:
+
+<CheckProblems />
+
+## "Please sign in again"
+
+"That sign-in link expired or was already used." The board refused a token, a session ended, or one address signed in more than 20 times in a minute. A refused token logs `cherami: rejected handoff token:` and one of these:
+
+**The signature**
+
+- `signature verification failed: the token isn't signed with the board's CHERAMI_SECRET`: set the same secret on both sides. Look for a stray space or newline.
+- `the token is signed with HS256, but CHERAMI_SECRET isn't set on the board`: set it there.
+- `the token is signed with ES256, but the board only has CHERAMI_SECRET, which verifies HS256 tokens`: your app signs with a key pair. Set `host.jwksUrl` on the board, or pass `secret` instead of `key`.
+- `no applicable key found in the JSON Web Key Set`: publish the key you sign with, under the same `kid`.
+- `signature verification failed`: the published key with that `kid` is a different key.
+- `"alg" (Algorithm) Header Parameter value not allowed`: add the key's algorithm to `host.algorithms`.
+
+**The claims**
+
+- `unexpected "aud" claim value`: `boardUrl` in your app must be the board's `url` exactly, with its path.
+- `unexpected "iss" claim value` or `missing required "iss" claim`: pass the board's `host.issuer` as `issuer`.
+- `missing required "nonce" claim`: use `signInHandler` or `handoffRedirect`, or pass `state` to `mintHandoffToken`.
+- `it answers a different sign-in`: pass the state from `return_to` through unchanged.
+- `the token has no display name (name claim)`: `user.name` was blank.
+- `sub, jti and nonce must be short strings` or `an ID has a NUL character`: use IDs of 1 to 255 characters, without U+0000.
+
+**The time and use**
+
+- `"exp" claim timestamp check failed` or `"iat" claim timestamp check failed (too far in the past)`: the token is too old, or your server's clock is wrong.
+- `tokens may live at most 120 seconds`: shorten the lifetime in your own token code.
+- `already used`: a token works once. Someone reloaded or reopened its address.
+- `a launch token can't be used as a handoff token` or `not a sign-in token`: your sign-in route must use `signInHandler`, `handoffRedirect` or `mintHandoffToken`.
+
+**From v0.10.0**
+
+- `an erase token can't sign anyone in`: the token came from `erasePerson`, which is only for [erasing a person](/docs/guides/erase-person/).
+- `it was issued before the person was erased`: your app erased this person after it made the link. A new sign-in works.
+- `the user ID is empty`: your own auth adapter returned an empty `hostUserId`.
+
+## Launch links
+
+A refused [launch link](/docs/guides/native-app/) also shows "Please sign in again", and logs `cherami: rejected launch token:` with a reason. A board with `appDetails` on logs only `cherami: rejected launch token`.
+
+- `already used`: make a new link for every tap.
+- `"exp" claim timestamp check failed`: the link is over a minute old. Make it right before you open it.
+- `unexpected "aud" claim value`: `boardUrl` isn't the board's `url`.
+- `it isn't a launch token (typ)` or `a launch token has no nonce`: make links only with `createLaunchUrl`.
+- `launch tokens may live at most 60 seconds` or `sub and jti must be short strings`: check any other code that makes them.
+- `this board's auth adapter doesn't accept launch tokens`: add `verifyLaunch` to [your adapter](/docs/guides/auth-adapter/#accept-launch-links-too).
+
+If the board opens signed out with no message, check that it has `host` set, and that the link still has its `#launch=` part when your app opens it.
+
+## "Sign-in isn't available right now"
+
+"You can keep reading. Try again in a moment." With signed handoffs, this happens only with a [key pair](/docs/guides/key-pair/). The board couldn't fetch your key set, and logs `cherami: sign-in unavailable`. Check that `host.jwksUrl` answers with status 200 and a JSON key set within 3 seconds, from where the board runs. A `localhost` address works only for a board on your computer.
+
+## No message
+
+**Back on the board, still signed out.** The browser dropped the token, because this tab didn't start the sign-in within the last 10 minutes. Start from the board, in one tab. If it still happens, your app changed `return_to`, or the browser blocks session storage.
+
+**The board opens your app's login screen.** `host.autoSignIn` is on, but your route doesn't answer `prompt=none`. Use `signInHandler`, or check `isNoPrompt(request)` first. Turn `autoSignIn` off until then.
+
+**Signed in to your app, but the board opens signed out.** The board tries once per browser session, and signing out counts as a try. Select **Sign in**, or test in a new private window with all others closed.
+
+**Signed out after a reload on `http://localhost`.** The cookie is `Secure`, and Safari may not keep it there. Use Chrome or Firefox.
+
+**"Not a sign-in from the feedback board".** Your app refused `return_to`. Its `boardUrl` must be the board's `url` exactly, and your sign-in must keep the whole `return_to` value.
+
+## The board doesn't start
+
+- `cherami: CHERAMI_SECRET is … bytes; it needs at least 32.` The message ends with a command. Make a new secret with it, `node -e "console.log(crypto.randomBytes(32).toString('base64url'))"`, and set it on both sides.
+- ``cherami: `host.jwksUrl` is missing and CHERAMI_SECRET isn't set.`` Set the secret for this board, or [use a key pair](/docs/guides/key-pair/).
+
+A Node server or Vercel function stops with the message. A Worker answers every request with 500 and logs it. [Configuration errors](/docs/reference/configuration/#errors) has the rest.
+
+## Errors from cherami/host
+
+These are mistakes in your app's own code:
+
+- ``cherami/host: `boardUrl` must be the board's address, such as https://feedback.example.com or https://example.com/feedback``: pass the board's `url`.
+- `cherami/host: boardUrl is missing: pass the board's url from its config`
+- `cherami/host: pass boardUrl or boardOrigin, not both`: `boardOrigin` is the old name. Use `boardUrl`.
+- `cherami/host: the secret is missing: pass secret, the board's CHERAMI_SECRET (is it set in your app?), or key for a key pair`
+- `cherami/host: pass either secret or key, not both`
+- `cherami/host: the secret is … bytes; it needs at least 32`: use the board's secret.
+- `cherami/host: … isn't accepted; use a public-key algorithm such as ES256`
+- `cherami/host: the signing key needs a kid`: give it the one you publish.
+- `cherami/host: … keys can't be published; use an RSA, EC or OKP key`: never publish a shared secret.
+- `cherami/host: expiresIn must be 1 to 120 seconds`, or `1 to 60 seconds` for a launch link.
+- `cherami/host: user.id must be 1 to 255 characters`
+- `cherami/host: user.name is empty`
+- `cherami/host: state must be 1 to 255 characters`: pass `state` from `checkReturnTo`.

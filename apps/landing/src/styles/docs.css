@@ -95,6 +95,181 @@ body {
   height: var(--ca-size-icon);
 }
 
+/* Diagrams (components/diagram.tsx) */
+.d-diagram {
+  container-type: inline-size;
+  margin-block: var(--ca-space-6);
+  padding: var(--ca-space-4);
+  border: var(--ca-border-width) solid var(--ca-color-border);
+  border-radius: var(--ca-radius-md);
+  background: var(--ca-color-surface);
+  color: var(--ca-color-text);
+  font-size: var(--ca-font-size-sm);
+  line-height: var(--ca-line-height-tight);
+}
+.d-diagram figcaption {
+  margin-block-end: var(--ca-space-4);
+  color: var(--ca-color-text-muted);
+}
+.d-diagram ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.d-parties {
+  display: grid;
+  grid-template-columns: repeat(var(--parties), minmax(0, 1fr));
+}
+.d-parties span,
+.d-part {
+  padding: var(--ca-space-2);
+  border: var(--ca-border-width) solid var(--ca-color-border-strong);
+  border-radius: var(--ca-radius-sm);
+  background: var(--ca-color-canvas);
+  font-weight: var(--ca-font-weight-medium);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.d-parties span {
+  margin-inline: var(--ca-space-1);
+}
+/* One lifeline down the middle of each party's column. */
+.d-steps {
+  counter-reset: step;
+  padding-block: var(--ca-space-3);
+  background: repeating-linear-gradient(
+    to right,
+    transparent 0 calc(50% / var(--parties) - var(--ca-border-width)),
+    var(--ca-color-border-strong) calc(50% / var(--parties) - var(--ca-border-width)) calc(50% / var(--parties)),
+    transparent calc(50% / var(--parties)) calc(100% / var(--parties))
+  );
+}
+.d-steps li {
+  counter-increment: step;
+  padding-block: var(--ca-space-2);
+}
+.d-step {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--ca-space-1);
+  background: var(--ca-color-surface);
+}
+.d-step::before {
+  content: counter(step) ". ";
+  color: var(--ca-color-text-muted);
+}
+.d-arrow {
+  position: relative;
+  display: block;
+  width: calc(var(--span) * 100% / var(--parties));
+  height: var(--ca-space-3);
+  margin-inline-start: calc((var(--at) + 0.5) * 100% / var(--parties));
+}
+.d-arrow::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  border-block-start: calc(var(--ca-border-width) * 2) solid var(--ca-color-accent);
+}
+.d-arrow::after {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(50% - var(--ca-space-1) + var(--ca-border-width));
+  width: var(--ca-space-2);
+  height: var(--ca-space-2);
+  border: solid var(--ca-color-accent);
+  border-width: calc(var(--ca-border-width) * 2) calc(var(--ca-border-width) * 2) 0 0;
+}
+[data-way="right"] .d-arrow::after {
+  inset-inline-end: 0;
+  transform: rotate(45deg);
+}
+[data-way="left"] .d-arrow::after {
+  inset-inline-start: 0;
+  transform: rotate(-135deg);
+}
+/* Work done in one place: a dot on its line. */
+[data-way="self"] .d-arrow::before {
+  display: none;
+}
+[data-way="self"] .d-arrow::after {
+  inset-inline-start: calc(var(--ca-space-1) * -1);
+  border-radius: var(--ca-radius-pill);
+  background: var(--ca-color-accent);
+}
+/* With room, a step's words sit over its own arrow. */
+@container (min-width: 36rem) {
+  .d-steps li[data-way] .d-step {
+    max-width: calc(max(var(--span), 1) * 100% / var(--parties));
+    margin-inline-start: calc((var(--at) + 0.5) * 100% / var(--parties));
+  }
+}
+.d-layers li {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--ca-space-2);
+}
+.d-part small {
+  display: block;
+  margin-block-start: var(--ca-space-1);
+  color: var(--ca-color-text-muted);
+  font-size: var(--ca-font-size-xs);
+  font-weight: var(--ca-font-weight-regular);
+}
+/* A line joins each row to the one below it, and forks when that row has several parts. */
+.d-layers li + li {
+  position: relative;
+  margin-block-start: var(--ca-space-6);
+}
+.d-layers li + li::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--ca-space-6) * -1);
+  inset-inline-start: calc(50% - var(--ca-border-width));
+  height: calc(var(--ca-space-6) / 2);
+  border-inline-start: calc(var(--ca-border-width) * 2) solid var(--ca-color-accent);
+}
+.d-part {
+  position: relative;
+}
+.d-layers li + li .d-part::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--ca-space-6) / -2 - var(--ca-border-width));
+  inset-inline-start: calc(50% - var(--ca-border-width));
+  height: calc(var(--ca-space-6) / 2);
+  border-inline-start: calc(var(--ca-border-width) * 2) solid var(--ca-color-accent);
+}
+.d-layers li + li .d-part:not(:only-child)::after {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--ca-space-6) / -2 - var(--ca-border-width));
+  inset-inline: calc(var(--ca-space-2) / -2 - var(--ca-border-width));
+  border-block-start: calc(var(--ca-border-width) * 2) solid var(--ca-color-accent);
+}
+.d-layers li + li .d-part:first-child::after {
+  inset-inline-start: calc(50% - var(--ca-border-width));
+}
+.d-layers li + li .d-part:last-child::after {
+  inset-inline-end: calc(50% - var(--ca-border-width));
+}
+/* Too narrow for whole words side by side: the parts go under each other, with one line between them. */
+@container (max-width: 15rem) {
+  .d-layers li {
+    grid-auto-flow: row;
+    row-gap: var(--ca-space-6);
+  }
+  .d-layers li + li .d-part:not(:only-child)::after {
+    display: none;
+  }
+  .d-layers li + li .d-part + .d-part::before {
+    inset-block-start: calc(var(--ca-space-6) * -1 - var(--ca-border-width));
+    height: var(--ca-space-6);
+  }
+}
+
 /* Theme variables reference (generated from the contract) */
 .d-note {
   display: flex;

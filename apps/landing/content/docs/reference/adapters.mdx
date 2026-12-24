@@ -1,43 +1,71 @@
 ---
 title: Adapter interfaces
-description: The database, auth and file storage adapter interfaces, the platform entries that take them (Workers, Node and Vercel), the built-in D1, libSQL, Postgres, signed-token, R2, S3-compatible and Vercel Blob adapters, and the errors they throw.
+description: The interfaces for a board's data, files and sign-in, the built-in adapters, and the functions that take them.
 ---
 
-The board keeps its data, its sign-in and its uploaded files behind three interfaces, so a project can replace any of them. It ships three database adapters, D1 for a Worker and libSQL or Postgres for a Node server or Vercel, one for sign-in, the signed-token handoff, and three for files: an R2 bucket, an S3-compatible bucket and a private Vercel Blob store. Everything here is exported from `cherami`, except these: the contract suites are in `cherami/testing`, the Node server in `cherami/node`, the Vercel Function in `cherami/vercel`, and the S3 and Vercel Blob adapters in `cherami/s3` and `cherami/vercel-blob`, each with the package it needs installed beside Cher Ami (`aws4fetch` and `@vercel/blob`). A board that uses neither installs neither.
+<Layers
+  title="What the board needs, and what can provide it"
+  rows={[
+    [["Your board", "createWorker, serve or createFunction"]],
+    [
+      ["Data", "D1, SQLite, Turso, Postgres"],
+      ["Files", "R2, S3, Vercel Blob"],
+      ["Sign-in", "Signed handoffs"],
+    ],
+  ]}
+/>
 
-## createWorker adapters
+Each is an interface you can write yourself: [`Database`](/docs/guides/database-adapter/), [`FileStorage`](/docs/guides/storage-adapter/) or [`AuthAdapter`](/docs/guides/auth-adapter/). OpenID Connect is built in, and isn't an adapter.
 
-`createWorker(config, adapters?)` takes an optional second argument of type `Adapters`:
+## Start a board
 
-```ts
-interface Adapters {
-  database?: (env: Env, config: BoardConfig) => Database;
-  auth?: (env: Env, config: BoardConfig) => AuthAdapter | null;
-  storage?: (env: Env, config: BoardConfig) => FileStorage | null;
-}
-```
+| Function                          | From             | Runs on                                         |
+| --------------------------------- | ---------------- | ----------------------------------------------- |
+| `createWorker(config, adapters?)` | `cherami`        | [Cloudflare](/docs/guides/cloudflare/)          |
+| `serve(options)`                  | `cherami/node`   | [Node](/docs/guides/node/)                      |
+| `createFunction(options)`         | `cherami/vercel` | [Vercel](/docs/guides/vercel/)                  |
+| `createHandler(config, inputs)`   | `cherami`        | Anything else that has `Request` and `Response` |
 
-Each is a factory, called with the Worker's bindings and the resolved config. Leave one out to keep the built-in adapter.
+### createWorker adapters
 
-| Field      | Default                                                                                                                        |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `database` | `d1Database(env.DB)`                                                                                                           |
-| `auth`     | `jwtAuth({ url, host, secret: env.CHERAMI_SECRET })` when the config has `host` and `url`; otherwise `null`, a read-only board |
-| `storage`  | `r2Storage(env.IMAGES)` when the Worker has an `IMAGES` binding; otherwise `null`, no file storage                             |
+Each is a function of the Worker's bindings and the board's config, `(env, config) => …`:
 
-`Env` declares the bindings the built-in adapters use: `DB` (a `D1Database`), `ASSETS` (the Worker's static assets) and, optionally, `IMAGES` (an `R2Bucket` for [image uploads](/docs/guides/images/)) and `CHERAMI_SECRET` (the [shared secret](/docs/reference/configuration/#cherami_secret) for sign-in). The Worker receives all your bindings, so a factory can read others.
+| Field      | Default                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------- |
+| `database` | `d1Database(env.DB)`                                                                        |
+| `storage`  | `r2Storage(env.IMAGES)`, when there's an `IMAGES` binding                                   |
+| `auth`     | `jwtAuth` with `host` and `env.CHERAMI_SECRET`, when the config has `host`. Null: read-only |
 
-## createHandler inputs
+### serve options
 
-`createHandler(config, inputs)` is the board on any platform: it returns a function that takes a standard `Request` and returns a `Response`. `createWorker`, `serve` from `cherami/node` and `createFunction` from `cherami/vercel` are built on it; use it directly to put the board on another server or runtime.
+| Option           | Default                      | Is                                                                                                                                         |
+| ---------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `config`         | required                     | The board's config                                                                                                                         |
+| `database`       | required                     | A `Database`                                                                                                                               |
+| `storage`        | none                         | A `FileStorage`, needed for images                                                                                                         |
+| `auth`           | signed handoffs              | An `AuthAdapter`, or null for a read-only board                                                                                            |
+| `secret`         | `process.env.CHERAMI_SECRET` | The secret for signed handoffs                                                                                                             |
+| `assets`         | `dist/client`                | What `cherami build` wrote                                                                                                                 |
+| `port`           | `3000`                       | The port                                                                                                                                   |
+| `hostname`       | every address                | The address to listen on                                                                                                                   |
+| `clientIpHeader` | none                         | The header with the visitor's address, for rate limits. Set it only when every request comes through your proxy: anyone can send a header. |
+
+It resolves to `{ server, url, close() }`.
+
+### createFunction options
+
+`config`, `database`, `storage`, `auth` and `secret`, as for `serve`. `client` is the prebuilt UI's folder, the package's own by default.
+
+### createHandler inputs
 
 ```ts
 interface BoardInputs {
   database: Database;
-  auth?: AuthAdapter | null;
-  assets: Assets; // { fetch(request: Request): Promise<Response> }
+  assets: { fetch(request: Request): Promise<Response> }; // nodeAssets("dist/client") from cherami/node
   storage?: FileStorage | null;
-  secret?: string; // CHERAMI_SECRET, for the built-in sign-in
+  auth?: AuthAdapter | null;
+  secret?: string;
+  env?: Record<string, unknown>; // for the secrets the config names: OpenID Connect and webhooks
 }
 
 type BoardHandler = (
@@ -46,233 +74,172 @@ type BoardHandler = (
 ) => Promise<Response>;
 ```
 
-`inputs` can also be a function of the resolved `BoardConfig` that returns them. `storage` keeps uploaded images; a board with `images` on needs it, and `createHandler` throws as it's called when fixed inputs have none. Leave `auth` out to keep the built-in signed-token sign-in, or pass `null` for a read-only board. `secret` is the shared secret that sign-in checks HS256 tokens with; `createHandler` never reads the environment itself, so pass it in. With fixed inputs, `createHandler` throws as it's called when the built-in sign-in has neither a secret nor keys, or a secret under 32 bytes. `assets` serves what `cherami build` wrote; `nodeAssets(directory)` from `cherami/node` does that from a folder, the way Workers static assets do. It lists the folder once, when it's called, and serves only the files it found, so run `cherami build` first.
-
-With each request the platform can pass `waitUntil`, which keeps the clean-up after a write going once the response has gone, and `clientIp`, the address the per-address rate limits on sign-in and `/mcp` count. Without `waitUntil` the clean-up still runs, unawaited; a failure is logged as `cherami: pruning expired rows failed` and never reaches the response.
-
-## serve options
-
-`serve(options)` from `cherami/node` starts the board on a Node HTTP server and resolves to `{ server, url, close() }`. See [Deploy on a Node server](/docs/guides/node/).
-
-| Option           | Default                      | Meaning                                                                                                                                                                                                                                      |
-| ---------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config`         | required                     | The board's config. Requests are answered at its `url`'s origin, so cookies, sign-in and links are right behind a proxy. For a board on a path, forward the whole path to the server; the board takes its base path off itself.              |
-| `database`       | required                     | A `Database`, such as `libsqlDatabase(client)` or `postgresDatabase(pool)`.                                                                                                                                                                  |
-| `auth`           | the signed-token handoff     | An `AuthAdapter`, or `null` for a read-only board.                                                                                                                                                                                           |
-| `storage`        | none                         | Where uploaded images are kept, a `FileStorage`, such as `s3Storage({ … })` from `cherami/s3`. Needed when `images` is on: without it, `serve` refuses to start. Keep the bucket private. See [Turn on image uploads](/docs/guides/images/). |
-| `secret`         | `process.env.CHERAMI_SECRET` | The secret shared with your app, for the built-in sign-in. At least 32 bytes; `serve` refuses to start with a shorter one.                                                                                                                   |
-| `assets`         | `dist/client`                | The folder `cherami build` wrote.                                                                                                                                                                                                            |
-| `port`           | `3000`                       | The port to listen on.                                                                                                                                                                                                                       |
-| `hostname`       | every address                | The address to listen on.                                                                                                                                                                                                                    |
-| `clientIpHeader` | none                         | A header your proxy sets to the client's address, such as `fly-client-ip`, `x-real-ip` or `x-forwarded-for` (its last address). Set it only when every request comes through that proxy. Without it, the connection's address is used.       |
-
-## createFunction options
-
-`createFunction(options)` from `cherami/vercel` returns the board as a Vercel Function on the Node.js runtime, `{ fetch(request) }`: export it as the default from a file in `api/`. Each request is answered at the config's `url`'s origin, keeping its path, the client's address comes from Vercel's forwarded header (`ipAddress` from `@vercel/functions`), and the clean-up after a write goes to Vercel's `waitUntil`. It never applies migrations. See [Deploy on Vercel](/docs/guides/vercel/).
-
-| Option     | Default                        | Meaning                                                                                                                                                                                                             |
-| ---------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config`   | required                       | The board's config. Its `url` is the board's address on its custom domain; requests on any deployment URL are answered at its origin.                                                                               |
-| `database` | required                       | A `Database`, such as `libsqlDatabase(createClient({ url, authToken }))` with `createClient` from `@libsql/client/web`, or `postgresDatabase(pool)` with one `pg` pool per instance.                                |
-| `auth`     | the signed-token handoff       | An `AuthAdapter`, or `null` for a read-only board.                                                                                                                                                                  |
-| `storage`  | none                           | Where uploaded images are kept, a `FileStorage`, such as `vercelBlobStorage()` from `cherami/vercel-blob` or `s3Storage({ … })` from `cherami/s3`. Needed when `images` is on: without it, `createFunction` throws. |
-| `secret`   | `process.env.CHERAMI_SECRET`   | The secret shared with your app, for the built-in sign-in. At least 32 bytes; `createFunction` throws with a shorter one.                                                                                           |
-| `client`   | the installed package's own UI | The prebuilt UI's folder, for the page the board brands. Vercel's CDN serves the files `cherami build` wrote; the function only needs the prebuilt `index.html`.                                                    |
-
-## Database
-
-All of a board's storage. Routes and the web app never talk to a database directly. Times are Unix epoch milliseconds.
-
-| Method                                      | Returns                                 | Does                                                                                                                                                                                                                                                                                                                                 |
-| ------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `listPosts(query)`                          | `Promise<PostPage>`                     | One page of posts, with counts per status. Visible posts only, unless `query.hidden` asks for hidden ones. Throws `InvalidCursor` for a cursor this adapter didn't issue.                                                                                                                                                            |
-| `getPost(id, viewerId, options?)`           | `Promise<PostDetail \| null>`           | A visible post, or null when it doesn't exist or is hidden. With `{ includeHidden: true }` (the admin view), hidden posts are returned too, with `hidden`, `moderation` and `history`.                                                                                                                                               |
-| `moderatePost(id, actorId, change, now)`    | `Promise<PostDetail \| null>`           | Applies an admin's `ModerationChange` (any of `status`, `hidden`, `title`, `details` and, with comments, `commentsLocked`) in one transaction, and records one event per field that really changed, with the actor and time. Votes are kept. Returns the admin view of the post, or null when it doesn't exist.                      |
-| `upsertUser(user, now)`                     | `Promise<number>`                       | Creates the user from `{ hostUserId, displayName }`, or refreshes their display name. Returns the board's own user ID.                                                                                                                                                                                                               |
-| `createPost(authorId, input, now)`          | `Promise<PostDetail>`                   | A new post from `{ title, details, images? }`, live at once, with its author's vote. Both are written or neither is. `images` are up to 4 image IDs to attach in that order, all or none: each the author's own upload, unattached, under an hour old and not being deleted; otherwise it throws `InvalidImages` and writes nothing. |
-| `setVote(postId, userId, voted, now)`       | `Promise<{ voted, voteCount } \| null>` | Sets one user's vote on a visible post; repeating it changes nothing. Null for a hidden or missing post.                                                                                                                                                                                                                             |
-| `useHandoff(tokenId, expiresAt)`            | `Promise<boolean>`                      | Remembers a sign-in token's ID until it expires. False when it was already used.                                                                                                                                                                                                                                                     |
-| `createSession(session, now)`               | `Promise<void>`                         | Stores a session: `{ idHash, userId, expiresAt }`.                                                                                                                                                                                                                                                                                   |
-| `findSession(idHash, now)`                  | `Promise<SessionRecord \| null>`        | A live session and its user, by the hash of the cookie value.                                                                                                                                                                                                                                                                        |
-| `extendSession(idHash, expiresAt)`          | `Promise<void>`                         | Moves a session's expiry.                                                                                                                                                                                                                                                                                                            |
-| `deleteSession(idHash)`                     | `Promise<void>`                         | Ends a session.                                                                                                                                                                                                                                                                                                                      |
-| `countRequest(key, windowStart, expiresAt)` | `Promise<number>`                       | Adds one to a fixed-window rate-limit counter and returns the new count.                                                                                                                                                                                                                                                             |
-| `pruneExpired(now)`                         | `Promise<void>`                         | Deletes expired token IDs, sessions and counters, a bounded number at a time. Runs after every write.                                                                                                                                                                                                                                |
-| `images`                                    | `ImageRecords`, optional                | Uploaded images' records, for boards with `images` on. An adapter without it works on every other board. See [ImageRecords](#imagerecords).                                                                                                                                                                                          |
-| `comments`                                  | `CommentRecords`, optional              | Comments, for boards with `comments` on. An adapter without it works on every other board. See [CommentRecords](#commentrecords).                                                                                                                                                                                                    |
-| `erasure`                                   | `ErasureRecords`, optional              | Erasing one person for your app. An adapter without it works on every board. See [ErasureRecords](#erasurerecords).                                                                                                                                                                                                                  |
-
-`PostQuery`, the argument to `listPosts`:
-
-| Field        | Type                             | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------ | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sort`       | `"top"`, `"trending"` or `"new"` | `top`: most votes first. `new`: newest first. `trending`: most votes cast in the 7 days up to `now` (`TRENDING_WINDOW`, exported from `cherami`), then more votes in all, then the newer post, then the higher id. A vote cast exactly 7 days before `now` no longer counts. A trending `nextCursor` must pin the window: later pages count the votes of the first page's window, whatever `now` they're given, so paging never skips or repeats a post as time passes. |
-| `status`     | `Status \| null`                 | One status, or null for every status.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `cursor`     | `string \| null`                 | The `nextCursor` from the previous page, or null.                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `limit`      | `number`                         | The page size.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `viewerId`   | `number \| null`                 | The signed-in viewer, to mark the posts they voted for.                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `hidden`     | `boolean`, optional              | True lists only hidden posts (the admin's Hidden filter). By default, only visible posts.                                                                                                                                                                                                                                                                                                                                                                               |
-| `moderation` | `boolean`, optional              | The admin view: each post carries `hidden` and `moderation`, and the counts carry `hidden`.                                                                                                                                                                                                                                                                                                                                                                             |
-| `now`        | `number`                         | The current time, in milliseconds. Trending's first page counts back 7 days from it.                                                                                                                                                                                                                                                                                                                                                                                    |
-| `query`      | `string \| null`, optional       | Words to search for. A post matches when every word appears in its title or details, ignoring case (A to Z). `%`, `_` and `\` are plain characters. Trimmed; empty or absent means no filter. Callers pass at most 200 characters. The counts are never narrowed by it.                                                                                                                                                                                                 |
-
-`SessionRecord` has `userId`, `hostUserId`, `displayName` and `expiresAt`. `PostPage`, `PostSummary`, `PostDetail`, `PostImage`, `PostInput`, `PostComment`, `CommentPage`, `ModerationChange` and `ModerationEvent` are exported as types too.
-
-With `images`, a post that has images carries `imageCount` in `listPosts` and `getPost`, and `images` in `getPost`: each `{ id, url, width, height }`, in order, where `url` is `/api/images/<id>`. Removed images count nowhere, and a post without images has neither field. An image removal is a `ModerationEvent` of kind `image_removed` in the admin view's `history`.
-
-With `comments`, a post that has visible comments carries `commentCount` in `listPosts` and `getPost`, and a post whose comments an admin locked carries `commentsLocked: true` in `getPost`; leave each out otherwise. Hidden comments count nowhere. Locking, unlocking, hiding and unhiding a comment are `ModerationEvent`s of kind `comments_locked`, `comments_unlocked`, `comment_hidden` and `comment_unhidden` in the admin view's `history`; the comment events carry `comment: { id, author: { displayName } }`.
-
-The routes decide who may use the admin options and `moderatePost`; the adapter never checks permissions.
-
-Adapters enforce the same limits as the board: titles of 1 to 120 characters and details up to 5,000, counted in characters, not bytes.
-
-### ImageRecords
-
-The records of a board's uploaded images; the files themselves are in its [file storage](#filestorage). An upload is unattached until `createPost` attaches it. Every method is atomic with the others: an image claimed for deletion can't be attached or restored, and an attached or restored one isn't claimed.
-
-| Method                                   | Returns                        | Does                                                                                                                                                                                                                                                                                                                                                             |
-| ---------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `add(image, now)`                        | `Promise<void>`                | Records a new unattached upload: `{ id, uploaderId, type, size, width, height }`. Its file is stored after this.                                                                                                                                                                                                                                                 |
-| `find(id)`                               | `Promise<ImageRecord \| null>` | `{ id, type, size, postId, hidden, removed, removedBy? }`: the post it's on (null while unattached), whether that post is hidden, whether an admin removed it and, for a removed image, who: `{ hostUserId, displayName }` (null otherwise). `removedBy` is optional; without it the board sends no `image.removed` webhook events. Null when there's no record. |
-| `remove(postId, imageId, actorId, now)`  | `Promise<PostDetail \| null>`  | An admin removes an image: it stops being listed and served, and the history gets an `image_removed` event. Returns the admin view of the post, or null when the post has no such image.                                                                                                                                                                         |
-| `restore(postId, imageId, actorId, now)` | `Promise<PostDetail \| null>`  | Undoes a removal made less than `IMAGE_UNDO_WINDOW` (20 seconds) ago, unless its file is claimed for deletion, and drops its history event. Returns the admin view as `remove` does, with the admin's own vote. Null when it can't be undone.                                                                                                                    |
-| `claimFiles(now)`                        | `Promise<string[]>`            | Marks a bounded batch of images whose files should be deleted and returns their IDs: uploads unattached for `IMAGE_UPLOAD_TTL` (an hour), images removed `IMAGE_DELETE_AFTER` (30 seconds) ago, and claims that never finished.                                                                                                                                  |
-| `forgetFiles(ids, now)`                  | `Promise<void>`                | After the files are deleted: drops the unattached uploads' records, and marks the removed images' files as gone. Their history stays.                                                                                                                                                                                                                            |
-
-### CommentRecords
-
-A board's comments: flat, oldest first, under one post. The routes decide who may add, delete or hide one; these methods keep only the rules that must hold as they write. A `CommentRecord` is `{ id, postId, body, author: { userId, hostUserId, displayName }, createdAt, hidden }`, where `hidden` is `{ by: { displayName }, at }` or null.
-
-| Method                                              | Returns                                    | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `list(postId, { cursor, limit, includeHidden })`    | `Promise<{ comments, nextCursor, count }>` | One page of a post's comments, oldest first (by time, then id), hidden ones only with `includeHidden`. `count` is the post's visible comments. Throws `InvalidCursor` for a cursor this adapter didn't issue.                                                                                                                                                                                                                                                                        |
-| `events(postId, { after, upTo, includeAdminOnly })` | `Promise<TimelineEventRecord[]>`           | A post's recorded changes for its timeline, oldest first (by time, then id), made after `after` and up to and including `upTo` (milliseconds, or null for an open end), at most `TIMELINE_EVENTS_MAX` (500). Each is a `ModerationEvent` with a stable `id`. Only the kinds in `PUBLIC_EVENT_KINDS` (`status`, `comments_locked`, `comments_unlocked`, `edited`) unless `includeAdminOnly`, which adds every other kind and the post's image removals, with ids that start with `i`. |
-| `postState(postId)`                                 | `Promise<CommentPostState \| null>`        | `{ authorId, hidden, locked }` for a post, or null when it doesn't exist.                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `find(id)`                                          | `Promise<CommentRecord \| null>`           | A comment, hidden or not, or null.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `add(postId, authorId, body, now)`                  | `Promise<CommentRecord \| null>`           | Adds a comment of 1 to 2,000 characters, unless its post is missing, hidden or locked at that moment: then null, and nothing is written.                                                                                                                                                                                                                                                                                                                                             |
-| `delete(id, authorId)`                              | `Promise<boolean>`                         | Deletes a comment if `authorId` wrote it, with its history events. False when there's no such comment of theirs.                                                                                                                                                                                                                                                                                                                                                                     |
-| `setHidden(id, hidden, actorId, now)`               | `Promise<{ comment, changed } \| null>`    | An admin hides or unhides a comment. When that changes it, the post's history gets a `comment_hidden` or `comment_unhidden` event, written together. Null when there's no such comment.                                                                                                                                                                                                                                                                                              |
-
-Deleting a post deletes its comments.
-
-### Private app details
-
-The built-in verifier rejects a credential that is **not a draft registration** and refuses an **invalid draft registration**. The route returns a generic error without the credential or fields.
-
-Only boards with `appDetails: true` need `Database.appDetails` (`AppDetailsRecords`) and auth with `verifyLaunch` and `verifyDraftRegistration`. All built-in adapters support them. For a launch credential with `draft: true`, `verifyLaunch` must also return `draftExpiresAt`: the credential's own expiry in milliseconds, before any clock tolerance. Without it, the person is signed in but the draft never opens, and the board reports no error. Keep registration credentials separate from sign-in credentials. The storage methods stage a payload once, claim and clear it atomically, commit selected details with the new post, vote and images, and read only with a live session before expiry. Use the current data store for session checks, not a lagging replica. Keep details out of ordinary post results and logs. `prune` deletes a bounded batch; actual post deletion must also remove the attachment. See [Open a feedback draft with app details](/docs/guides/feedback-drafts/).
-
-### ErasureRecords
-
-What [erasing a person](/docs/guides/erase-person/) needs from the database. The contract suite runs its cases only for an adapter with `erasure`. An adapter with `appDetails` must also refuse `stage(draft, credential)` for a person erased at or after `credential.issuedAt`.
-
-| Method                          | Returns                   | Does                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `erase(person)`                 | `Promise<void>`           | In one transaction, deletes the person and everything of theirs, moves moderation they did on others' posts to one shared user with an empty host user ID, named `person.actorName`, and remembers `person.personHash` with `erasedAt` until `expiresAt`. Repeating it is harmless. A deleted person's, post's or comment's id is never given to a new one, also after `comments.delete`. |
-| `signIn(user, credential, now)` | `Promise<number \| null>` | `upsertUser` for a sign-in, or null when the person was erased at or after `credential.issuedAt`. Atomic with `erase`.                                                                                                                                                                                                                                                                    |
-| `files()`                       | `Promise<string[]>`       | Up to 1,000 image files still to delete from file storage.                                                                                                                                                                                                                                                                                                                                |
-| `forgetFiles(ids)`              | `Promise<void>`           | Forgets files once they're deleted.                                                                                                                                                                                                                                                                                                                                                       |
-
-`pruneExpired` deletes remembered people past their `expiresAt`.
-
-## FileStorage
-
-Where uploaded images are kept, under the board's own random IDs. The board checks every file before it stores it and decides who may read it; the adapter only keeps bytes.
-
-| Method                            | Returns                       | Does                                                                                                                           |
-| --------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `put(key, body, { contentType })` | `Promise<void>`               | Stores a file (`Uint8Array`) under a key, replacing any file already there.                                                    |
-| `get(key)`                        | `Promise<StoredFile \| null>` | `{ body, size, contentType }`, with `body` a `ReadableStream` and `size` in bytes (null when the storage can't tell), or null. |
-| `delete(keys)`                    | `Promise<void>`               | Deletes the files under these keys. Keys with no file are ignored.                                                             |
-
-## AuthAdapter
-
-Turns your app's sign-in handoff into a verified user, and says who's an admin. The board does everything after verification: single use, the user record, the session and the cookie.
-
-| Method                           | Returns            | Does                                                                                                                                                                                                                                                                               |
-| -------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verifyHandoff(credential, now)` | `Promise<Handoff>` | Checks the credential from the return URL's `#token=` fragment. Throws `InvalidHandoff` when it's expired, forged or malformed, and `SignInUnavailable` when it can't be checked right now.                                                                                        |
-| `verifyLaunch(credential, now)`  | `Promise<Launch>`  | Optional. Checks a [launch link](/docs/guides/native-app/)'s credential, from its `#launch=` fragment: a `Handoff` without `state`. Throws like `verifyHandoff`. Without it, launch links are refused. For `appDetails`, it also returns [`draftExpiresAt`](#private-app-details). |
-| `verifyErase(credential, now)`   | `Promise<Erasure>` | Optional. Checks your app's request to [erase a person](/docs/guides/erase-person/): `{ hostUserId, tokenId, issuedAt, expiresAt }`. It must be a kind of credential no sign-in accepts, and sign-in credentials must live two minutes at most. Throws like `verifyHandoff`.       |
-| `isAdmin(user)`                  | `boolean`          | Whether a `VerifiedUser` may moderate. Asked on every request.                                                                                                                                                                                                                     |
-
-`Handoff`:
-
-| Field       | Type               | Meaning                                                                                                                                                               |
-| ----------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `user`      | `VerifiedUser`     | `{ hostUserId, displayName }`: who your app says the person is. Nothing else is stored.                                                                               |
-| `tokenId`   | `string`           | Unique per credential. The board accepts each one once.                                                                                                               |
-| `expiresAt` | `number`           | When the credential expires, in milliseconds. Its ID is remembered until then.                                                                                        |
-| `issuedAt`  | `number`, optional | When the credential was issued, in milliseconds. Without it, someone just [erased](/docs/guides/erase-person/) can't sign in again until the board forgets the erase. |
-| `state`     | `string`           | The `cherami_state` the board put in the return URL, which your app signed into the credential. The board compares it with the tab that started the sign-in.          |
-
-## Errors
-
-| Error               | Thrown by                                   | The board answers                                                                                       |
-| ------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `InvalidHandoff`    | `AuthAdapter.verifyHandoff`, `verifyLaunch` | 401 `sign_in_again`; the page says "Please sign in again".                                              |
-| `SignInUnavailable` | `AuthAdapter.verifyHandoff`, `verifyLaunch` | 503 `sign_in_unavailable`; the page says "Sign-in isn't available right now" and reading keeps working. |
-| `InvalidCursor`     | `Database.listPosts`                        | 400 `invalid cursor`.                                                                                   |
-| `InvalidImages`     | `Database.createPost`                       | 400 `invalid`, with the field `images`; nothing is posted.                                              |
+It never reads the environment itself, so pass `secret` and `env`. Pass `clientIp` with each request for the rate limits. A clean-up that fails after a request only logs `cherami: pruning expired rows failed`.
 
 ## Built-in adapters
 
-| Export                                   | Implements    | Notes                                                                                                                                                                                                                                                                     |
-| ---------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `d1Database(db)`                         | `Database`    | Takes a `D1Database` binding. Its schema ships in `dist/migrations`, applied with `wrangler d1 migrations apply`.                                                                                                                                                         |
-| `libsqlDatabase(client)`                 | `Database`    | Takes a `@libsql/client` client, for a local `file:` database or Turso. It runs the D1 adapter's SQL on the same migrations, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate).                                                                      |
-| `postgresDatabase(pool)`                 | `Database`    | Takes a `pg` `Pool`, for Neon, Supabase or any Postgres. Its own migrations, the same schema, ship in `dist/migrations-postgres`, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate). See below.                                                      |
-| `r2Storage(bucket)`                      | `FileStorage` | Takes an `R2Bucket` binding. `createWorker` uses it for the `IMAGES` binding.                                                                                                                                                                                             |
-| `s3Storage(options)`                     | `FileStorage` | From `cherami/s3`, with `aws4fetch` installed. Any S3-compatible bucket: AWS S3, R2 through its S3 API, Backblaze B2, Tigris, MinIO. See below.                                                                                                                           |
-| `vercelBlobStorage(options?)`            | `FileStorage` | From `cherami/vercel-blob`, with `@vercel/blob` 2.4 or later installed. A private Vercel Blob store. See below.                                                                                                                                                           |
-| `jwtAuth({ url, host, keys?, secret? })` | `AuthAdapter` | Takes the board's address and resolved `host` settings. Verifies a signed JWT with the shared secret or against `host.jwksUrl`, as described in [How sign-in works](/docs/explanation/sign-in/). `isAdmin` checks `host.adminUserIds`. See below for `keys` and `secret`. |
+| Adapter                                                                 | Needs                       | Notes                                            |
+| ----------------------------------------------------------------------- | --------------------------- | ------------------------------------------------ |
+| `d1Database(db)`                                                        |                             | A D1 binding                                     |
+| `libsqlDatabase(client)`                                                | `@libsql/client`            | A SQLite file or Turso                           |
+| `postgresDatabase(pool)`                                                | `pg`                        | Any Postgres, also through a pooler              |
+| `r2Storage(bucket)`                                                     |                             | An R2 binding                                    |
+| `s3Storage({ endpoint, region, bucket, accessKeyId, secretAccessKey })` | `aws4fetch`                 | From `cherami/s3`. Uses path addresses.          |
+| `vercelBlobStorage({ token? })`                                         | `@vercel/blob` 2.4 or later | From `cherami/vercel-blob`. Private stores only. |
+| `jwtAuth({ url, host, secret?, keys? })`                                |                             | Signed handoffs                                  |
 
-### jwtAuth
+For `jwtAuth`, `keys` is a function that returns your public key set, used [instead of fetching it](/docs/guides/own-worker/#with-a-key-pair). A `pg` pool needs an `error` listener, or a dropped idle connection stops Node.
 
-`jwtAuth({ url, host, keys, secret })` verifies the tokens your app signs. `url` is the board's address, the token audience (`board.url` in an adapter factory), and `host` is the resolved `host` config (`board.host`). `origin` is its earlier name, still accepted for a board at the root of its host (`board.origin`).
+## Database
 
-`secret` is optional: the secret your app signs HS256 tokens with, the board's `CHERAMI_SECRET` (`env.CHERAMI_SECRET` in an adapter factory). It's used as it is and must be at least 32 bytes; `jwtAuth` throws "cherami: CHERAMI_SECRET is \{n\} bytes; it needs at least 32." otherwise. With it, `host.jwksUrl` can be left out. [How sign-in works](/docs/explanation/sign-in/#the-secret-or-a-key-pair) says how tokens are checked when a board has both.
+Times are milliseconds since 1970. The board decides who may do what, so an adapter never checks permissions. It does enforce lengths, in characters: titles 1 to 120, details up to 5,000.
 
-`keys` is optional: a function returning your app's public key set, `() => Promise<JSONWebKeySet>`, such as `publicJwks` from `cherami/host`. With it, the board calls the function instead of fetching `host.jwksUrl`, so `host.jwksUrl` can be left out of the config. Use it when the board runs in your app's own Worker, where fetching your own domain isn't allowed; see [Mount the board in your own Worker with a key pair](/docs/guides/sign-in/#mount-the-board-in-your-own-worker-with-a-key-pair).
+| Method                                      | Returns                        | Does                                                                                                                                             |
+| ------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `listPosts(query)`                          | `PostPage`                     | A page of posts, with counts per status. Hidden posts only with `query.hidden`. Throws `InvalidCursor` for a cursor it didn't make.              |
+| `getPost(id, viewerId, options?)`           | `PostDetail` or null           | A post. Hidden ones, and the admin fields, only with `includeHidden`.                                                                            |
+| `createPost(authorId, input, now)`          | `PostDetail`                   | Saves a post, its author's vote and its images together, or nothing. Throws `InvalidImages` for images that aren't the author's own unused ones. |
+| `moderatePost(id, actorId, change, now)`    | `PostDetail` or null           | Saves an admin's change and one record for each field that changed, in one transaction.                                                          |
+| `setVote(postId, userId, voted, now)`       | `{ voted, voteCount }` or null | Sets a vote. Null for a hidden or missing post.                                                                                                  |
+| `upsertUser(user, now)`                     | `number`                       | Saves the person or updates their name. Returns the board's own ID for them.                                                                     |
+| `useHandoff(tokenId, expiresAt)`            | `boolean`                      | Remembers a token's ID. False when it was used before, even when two requests arrive together.                                                   |
+| `createSession(session, now)`               |                                | Saves `{ idHash, userId, expiresAt }`.                                                                                                           |
+| `findSession(idHash, now)`                  | `SessionRecord` or null        | A session that hasn't expired, with its user                                                                                                     |
+| `extendSession(idHash, expiresAt)`          |                                | Moves its expiry                                                                                                                                 |
+| `deleteSession(idHash)`                     |                                | Ends it                                                                                                                                          |
+| `countRequest(key, windowStart, expiresAt)` | `number`                       | Adds one to a rate limit's counter and returns it                                                                                                |
+| `pruneExpired(now)`                         |                                | Deletes a limited number of expired rows. Runs after every write.                                                                                |
 
-The keys it returns are [cached and refreshed](/docs/explanation/sign-in/#keys-and-caching) like fetched ones. If the function throws or returns something that isn't a key set, that counts as your app being unreachable. `jwtAuth` throws "cherami: `host.jwksUrl` is missing and CHERAMI_SECRET isn't set" when it has no `secret`, `keys` or `host.jwksUrl`.
+Every method returns a promise. `images`, `comments`, `appDetails`, `oidc` and, from v0.10.0, `erasure` are optional, below.
 
-### s3Storage
+`listPosts` takes:
 
-`s3Storage({ endpoint, region, bucket, accessKeyId, secretAccessKey })` keeps files in an S3-compatible bucket. It signs each request with [aws4fetch](https://github.com/mhart/aws4fetch), a small signer built on `fetch`, so it runs on Node, Vercel and Workers; install it beside Cher Ami (`pnpm add aws4fetch`).
+| Field        | Is                                                                                                                                                          |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sort`       | `top`: most votes. `new`: newest. `trending`: most votes in the 7 days before `now`, then most votes, then newest. Its cursor keeps the first page's `now`. |
+| `status`     | One status, or null                                                                                                                                         |
+| `query`      | Words that must all be in the title or details. Ignores case for A to Z, and takes `%` and `_` literally. Never changes the counts.                         |
+| `cursor`     | The previous page's `nextCursor`, or null                                                                                                                   |
+| `limit`      | The page size                                                                                                                                               |
+| `viewerId`   | Whose votes to mark, or null                                                                                                                                |
+| `hidden`     | True for hidden posts only                                                                                                                                  |
+| `moderation` | True to add the admin fields                                                                                                                                |
+| `now`        | The current time                                                                                                                                            |
 
-| Option            | Meaning                                                                                                                                            |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `endpoint`        | The service's S3 API address, without the bucket, such as `https://s3.us-east-1.amazonaws.com` or `https://<account-id>.r2.cloudflarestorage.com`. |
-| `region`          | The bucket's region, such as `us-east-1`; `auto` for R2 and Tigris.                                                                                |
-| `bucket`          | The bucket, such as `my-board-images`. Keep it private.                                                                                            |
-| `accessKeyId`     | An access key that can read, write and delete in the bucket.                                                                                       |
-| `secretAccessKey` | Its secret. Keep it in your platform's secret settings.                                                                                            |
+### OpenID Connect
 
-It addresses the bucket by path (`<endpoint>/<bucket>/<key>`) and writes files without an ACL, so they stay as private as the bucket. `delete` sends DeleteObjects 1,000 keys at a time, with the `Content-MD5` header every S3-compatible service accepts, and throws when the bucket reports a file it couldn't delete; a key with no file isn't one. `get` answers null when the bucket has no file under the key, and throws for other errors, such as a missing bucket or a refused key. A download without a `Content-Length` gets the size null, and the board serves it without one. A request the service answers with a 5xx or 429 is tried twice more.
+For boards with `oidc`, give `Database` an `oidc`:
 
-### vercelBlobStorage
+| Method                                            | Does                                                                                                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `binding()`                                       | Returns the board this database is tied to, null when it's free, or undefined without the migration.                                        |
+| `bindFresh(binding)`                              | Ties it to a board. Returns false, and writes nothing, when it's tied to another or has any people, sessions, used tokens, drafts or posts. |
+| `claimLegacy()`                                   | Reserves it for signed handoffs for good, before their first write. Must not race with `bindFresh`.                                         |
+| `begin(browserHash, transaction, now, expiresAt)` | Saves a sign-in: `{ state, nonce, verifier, returnTo }`.                                                                                    |
+| `claim(browserHash, state, now)`                  | Returns the matching sign-in and uses it up, in one step. Null when it doesn't match or has expired.                                        |
 
-`vercelBlobStorage({ token? })` keeps files in a private Vercel Blob store, through `@vercel/blob` 2.4 or later, which you install beside Cher Ami (`pnpm add @vercel/blob`). It stores and reads every file as private, under exactly the board's key (no random suffix), so no file has a public URL. On Vercel it authenticates with the project's OIDC token and `BLOB_STORE_ID`, which connecting the store to the project sets; elsewhere it uses `BLOB_READ_WRITE_TOKEN`, or `token` when you pass one. `delete` deletes 1,000 files a request, and a key with no file is no error.
+### ImageRecords
 
-### postgresDatabase
+For boards with `images`. The files are in `FileStorage`; these are their records. A claimed file can never be attached or restored, and an attached one never claimed, even when requests race.
 
-`postgresDatabase(pool)` takes a `Pool` from [`pg`](https://node-postgres.com), which you install beside `cherami` (`pnpm add pg`). Anything with the same `query` and `connect` methods works, such as the `Pool` of `@neondatabase/serverless`. A Worker never loads `pg`.
+| Method                                   | Does                                                                                                                                                          |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `add(image, now)`                        | Records an upload that no post has yet: `{ id, uploaderId, type, size, width, height }`. From v0.10.0, its file is stored after this.                         |
+| `find(id)`                               | Returns `{ id, type, size, postId, hidden, removed, removedBy? }` or null. Without `removedBy`, no `image.removed` webhooks are sent.                         |
+| `remove(postId, imageId, actorId, now)`  | Takes an image off a post and records it. Returns the post, or null.                                                                                          |
+| `restore(postId, imageId, actorId, now)` | Undoes that within `IMAGE_UNDO_WINDOW`, 20 seconds. Null when it can't.                                                                                       |
+| `claimFiles(now)`                        | Returns IDs of files to delete: unused for `IMAGE_UPLOAD_TTL` (an hour), removed `IMAGE_DELETE_AFTER` (30 seconds) ago, or claimed before and never finished. |
+| `forgetFiles(ids, now)`                  | Marks those files as gone.                                                                                                                                    |
 
-```ts
-import { postgresDatabase } from "cherami";
-import { Pool } from "pg";
+Posts with images get `imageCount`, and `images` in `getPost`. Leave both out for the rest.
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-pool.on("error", (error) => console.error("Idle Postgres connection failed", error));
-const database = postgresDatabase(pool);
-```
+### CommentRecords
 
-It behaves as the D1 and libSQL adapters do, down to the details: search ignores case for A to Z only and finds `%` and `_` as plain characters, lengths are counted in characters, and times and the order of ties are the same. Writes that belong together run in one transaction. It never names a prepared statement, so it works through transaction-mode poolers such as Neon's pooled URL and Supabase's transaction pooler. Make one pool per server process, or per serverless instance, outside the request handler, and listen for its `error` event: `pg` reports a dropped idle connection there, and Node exits when nothing listens. [Deploy on a Node server](/docs/guides/node/#postgres-connections) covers connection strings and pooling.
+For boards with `comments`:
 
-## Contract suite
+| Method                                              | Does                                                                                                                                                             |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list(postId, { cursor, limit, includeHidden })`    | Returns `{ comments, nextCursor, count }`, oldest first. `count` leaves out hidden ones.                                                                         |
+| `events(postId, { after, upTo, includeAdminOnly })` | Returns the post's changes in that time, oldest first, up to `TIMELINE_EVENTS_MAX` (500), with lasting IDs. Only `PUBLIC_EVENT_KINDS` unless `includeAdminOnly`. |
+| `postState(postId)`                                 | Returns `{ authorId, hidden, locked }` or null.                                                                                                                  |
+| `find(id)`                                          | Returns a comment, even a hidden one, or null.                                                                                                                   |
+| `add(postId, authorId, body, now)`                  | Adds 1 to 2,000 characters. Null, and nothing saved, when the post is hidden, locked or missing at that moment.                                                  |
+| `delete(id, authorId)`                              | Deletes the author's own comment and its records.                                                                                                                |
+| `setHidden(id, hidden, actorId, now)`               | Hides or unhides one and records it. Returns `{ comment, changed }` or null.                                                                                     |
 
-`databaseContract(name, setup)` from `cherami/testing` defines a Vitest suite that every database adapter must pass, including moderation and, for an adapter with `images`, image records. `setup` returns a `ContractSubject`, `{ db, deletePost }`, for each test: `db` is the adapter under test on a fresh, empty database, and `deletePost(id)` deletes a post straight in that database, the way a host would (the board itself never deletes posts), so the suite can check that the post's comments go with it.
+Posts with visible comments get `commentCount`, and locked ones `commentsLocked: true` in `getPost`. `moderatePost` takes `commentsLocked`. Deleting a post deletes its comments.
 
-`storageContract(name, setup)` does the same for a file storage adapter. `setup` returns `{ storage }`. See [Write a storage adapter](/docs/guides/storage-adapter/#2-run-the-contract-suite).
+### Private app details
 
-Vitest is an optional peer dependency: install it to use `cherami/testing`. See [Write a database adapter](/docs/guides/database-adapter/#2-run-the-contract-suite).
+For boards with `appDetails`, `Database` needs `appDetails`:
+
+| Method                                     | Does                                                                                                           |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `stage(draft)`                             | Saves a draft once. Never replaces one.                                                                        |
+| `claim(draft, now)`                        | Returns its fields and clears them, in one step.                                                               |
+| `createPost(authorId, input, now, fields)` | As `createPost`, with the fields saved in the same transaction                                                 |
+| `read(postId, sessionHash, now)`           | Returns the fields before they expire, only while that session is live. Read the main database, not a replica. |
+| `check()`                                  | Throws when its tables are missing.                                                                            |
+| `prune(now)`                               | Deletes a limited number of expired rows.                                                                      |
+
+Never return these fields with a post, or log them. Deleting a post must delete them.
+
+The auth adapter needs `verifyLaunch`, and `verifyDraftRegistration(credential, now)` for a separate kind of credential that can't sign anyone in. The built-in one refuses others with `not a draft registration` or `invalid draft registration`. For a launch credential with `draft: true`, `verifyLaunch` must also return `draftExpiresAt`, the credential's own expiry without any allowance for clocks. Without it, the draft never opens, and nothing says why.
+
+### ErasureRecords
+
+From v0.10.0, for [erasing a person](/docs/guides/erase-person/). Boards work without it. The contract suite tests it only when your adapter has `erasure`.
+
+| Method                          | Does                                                                                                                                                                                                                                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `erase(person)`                 | In one transaction: deletes the person and everything of theirs, moves moderation they did on others' posts to one shared user with an empty host user ID, named `person.actorName`, and remembers `person.personHash` with `erasedAt` until `expiresAt`. Repeating it is harmless. |
+| `signIn(user, credential, now)` | `upsertUser` for a sign-in, or null when the person was erased at or after `credential.issuedAt`. Atomic with `erase`.                                                                                                                                                              |
+| `files()`                       | Returns up to 1,000 image files still to delete from file storage.                                                                                                                                                                                                                  |
+| `forgetFiles(ids)`              | Forgets files once they're deleted.                                                                                                                                                                                                                                                 |
+
+- Never give a deleted person's, post's or comment's ID to a new one, even after `comments.delete`.
+- `pruneExpired` must also delete remembered people past their `expiresAt`.
+- With `appDetails`, `stage(draft, credential)` must refuse a person erased at or after `credential.issuedAt`. Your auth adapter's `verifyDraftRegistration` must return `issuedAt` too, or someone just erased can't open a draft until the board forgets the erase.
+
+## FileStorage
+
+| Method                            | Returns                               | Does                                                              |
+| --------------------------------- | ------------------------------------- | ----------------------------------------------------------------- |
+| `put(key, body, { contentType })` |                                       | Stores a `Uint8Array`, and replaces any file there                |
+| `get(key)`                        | `{ body, size, contentType }` or null | Null only when there's no file. `size` is null when it's unknown. |
+| `delete(keys)`                    |                                       | Deletes them. Throws when one couldn't be deleted.                |
+
+## AuthAdapter
+
+| Method                                     | Returns             | Does                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verifyHandoff(credential, now)`           | `Handoff`           | Checks a sign-in credential                                                                                                                                                                                                                                                                 |
+| `verifyLaunch(credential, now)`            | `Launch`            | Optional. Checks a [launch link's](/docs/guides/native-app/). No `state`.                                                                                                                                                                                                                   |
+| `verifyDraftRegistration(credential, now)` | `DraftRegistration` | Optional, for [app details](#private-app-details)                                                                                                                                                                                                                                           |
+| `verifyErase(credential, now)`             | `Erasure`           | Optional, from v0.10.0. Checks a request to [erase a person](/docs/guides/erase-person/), and returns `{ hostUserId, tokenId, issuedAt, expiresAt }`. It must be a kind of credential no sign-in accepts, and sign-in credentials must live 2 minutes at most. Throws like `verifyHandoff`. |
+| `isAdmin(user)`                            | `boolean`           | Asked on every request. Not a promise.                                                                                                                                                                                                                                                      |
+
+A `Handoff` is:
+
+| Field       | Is                                                                                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`      | `{ hostUserId, displayName }`. The board stores nothing else.                                                                                                 |
+| `tokenId`   | A unique ID. The board accepts it once.                                                                                                                       |
+| `expiresAt` | When the credential expires, in milliseconds                                                                                                                  |
+| `issuedAt`  | Optional, from v0.10.0. When the credential was made, in milliseconds. Without it, someone just erased can't sign in again until the board forgets the erase. |
+| `state`     | The `cherami_state` from the return address, signed by your app                                                                                               |
+
+## Errors to throw
+
+All are exported from `cherami`:
+
+| Error               | From                            | The board answers                        |
+| ------------------- | ------------------------------- | ---------------------------------------- |
+| `InvalidHandoff`    | `verifyHandoff`, `verifyLaunch` | 401, "Please sign in again"              |
+| `SignInUnavailable` | `verifyHandoff`, `verifyLaunch` | 503, "Sign-in isn't available right now" |
+| `InvalidCursor`     | `listPosts`, `comments.list`    | 400                                      |
+| `InvalidImages`     | `createPost`                    | 400, and nothing is posted               |
+
+## Contract suites
+
+`databaseContract(name, setup)` and `storageContract(name, setup)` from `cherami/testing` define [Vitest](https://vitest.dev/) tests that every adapter must pass. The guides for [data](/docs/guides/database-adapter/#test-it) and [files](/docs/guides/storage-adapter/#test-it) show them in use.

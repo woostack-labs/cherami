@@ -1,55 +1,47 @@
 ---
-title: Deploy on a Node server
-description: Run the board on a plain Node server with a libSQL database (a local SQLite file or Turso) or Postgres (Neon, Supabase or your own), in Docker, on Fly, Railway, Render or any VPS.
+title: Run the board on a Node server
+description: Run the board with Node and a SQLite file, Turso or Postgres, on your own server or in Docker.
 ---
 
-The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project runs somewhere else, the board runs on a plain Node server instead, with its data in libSQL (a SQLite file on the server's disk, or a [Turso](https://turso.tech) database) or in Postgres ([Neon](https://neon.com), [Supabase](https://supabase.com) or any Postgres server). The board looks and works the same on all of them. For [image uploads](/docs/guides/images/), give it an S3-compatible bucket, such as AWS S3, R2 or Backblaze B2.
+<Layers
+  title="The board on a Node server"
+  rows={[
+    [["Your proxy", "HTTPS for feedback.lantern.example"]],
+    [["Node server", "Pages, API, /mcp and files, on port 3000"]],
+    [
+      ["Database", "SQLite file, Turso or Postgres"],
+      ["S3 bucket", "Images, if you turn them on"],
+    ],
+  ]}
+/>
 
-This guide sets up a board for Lantern in `apps/feedback`, runs it locally, then deploys it in Docker behind your own domain. Use your own names wherever you see Lantern.
+You need Node 22.18 or later, pnpm 10, and a disk that survives restarts if you use a SQLite file.
 
-## Before you begin
-
-You need:
-
-- Node 22.18 or later, and pnpm 10.
-- Somewhere to run a Node server with a disk that survives restarts, for a SQLite file. With Turso or Postgres, the database lives there instead.
-
-## 1. Install Cher Ami and a database driver
+## 1. Install
 
 ```sh
-mkdir -p apps/feedback && cd apps/feedback
+mkdir feedback && cd feedback
 pnpm init
-pnpm pkg set type=module
+pnpm pkg set type=module scripts.build="cherami build" scripts.migrate="cherami migrate" scripts.start="node server.ts"
 pnpm add github:woostack-labs/cherami#v0.10.0 @libsql/client
 ```
 
-`@libsql/client` is the libSQL driver. For Postgres, install `pg` instead of it: `pnpm add github:woostack-labs/cherami#v0.10.0 pg`. A Worker needs neither, so the package leaves the driver to you.
+For Postgres, install `pg` instead of `@libsql/client`.
 
-## 2. Write the config
+## 2. Write the board
 
-`cherami init` writes a Worker's files, so write `cherami.config.ts` yourself. It's the same config a Worker uses; every field is in the [configuration reference](/docs/reference/configuration/):
-
-```ts title="apps/feedback/cherami.config.ts"
+```ts title="cherami.config.ts"
 import { defineConfig } from "cherami/config";
 
 export default defineConfig({
   url: "http://localhost:3000",
   name: "Lantern",
   label: "Feedback",
-  logo: { src: "./logo.svg", alt: "" },
-  backLink: { label: "Back to Lantern", href: "http://localhost:8788" },
-  theme: "./theme.css",
-  host: {
-    signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",
-  },
+  backLink: { label: "Back to Lantern", href: "https://lantern.example" },
 });
 ```
 
-`url` is the board's public address, the one people type. Behind a proxy, it's the proxy's address, not the server's. Add `logo.svg` and `theme.css` beside it, or remove those lines. [Connect sign-in](/docs/guides/sign-in/) explains `host`; leave it out for a read-only board. With `host`, the board checks sign-in with the secret it shares with your app, which `serve` reads from the `CHERAMI_SECRET` environment variable: at least 32 random bytes, such as `node -e "console.log(crypto.randomBytes(32).toString('base64url'))"` prints. Keep it out of the config and out of git.
-
-## 3. Write the server
-
-```ts title="apps/feedback/server.ts"
+```ts title="server.ts"
 import { createClient } from "@libsql/client";
 import { libsqlDatabase } from "cherami";
 import { serve } from "cherami/node";
@@ -73,17 +65,16 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 ```
 
-For Postgres, the server makes a `pg` pool and passes it to `postgresDatabase`:
+For Postgres, replace the client with a pool:
 
-```ts title="apps/feedback/server.ts (Postgres)"
+```ts title="server.ts (Postgres)"
 import { postgresDatabase } from "cherami";
 import { serve } from "cherami/node";
 import { Pool } from "pg";
 import config from "./cherami.config.ts";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-// A dropped idle connection (a restart, a failover) is reported here and replaced.
-// Without a listener, Node exits.
+// Without this listener, a dropped idle connection stops Node.
 pool.on("error", (error) => console.error("Idle Postgres connection failed", error));
 
 const board = await serve({
@@ -98,60 +89,29 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 ```
 
-`serve` serves the files `cherami build` writes to `dist/client`, with the same content types and cache headers as on Cloudflare. Its other options, such as `clientIpHeader`, are in the [adapter reference](/docs/reference/adapters/#serve-options).
-
-To let people attach images to their posts, also pass `storage`: an S3-compatible bucket through `s3Storage` from `cherami/s3`, kept private, then set `images: true` in the config. [Turn on image uploads](/docs/guides/images/#on-a-node-server-or-vercel-an-s3-compatible-bucket) shows the setup.
-
-Add the scripts to `package.json`:
-
-```json title="apps/feedback/package.json (scripts)"
-"build": "cherami build",
-"migrate": "cherami migrate",
-"start": "node server.ts"
-```
-
-## 4. Build, migrate and run
+## 3. Run it
 
 ```sh
 pnpm run build
 DATABASE_URL=file:board.db pnpm run migrate
-export CHERAMI_SECRET="$(node -e "console.log(crypto.randomBytes(32).toString('base64url'))")"
 pnpm start
 ```
 
-The `export` line makes the secret for sign-in in this shell only; give Lantern's server the same value, and keep it in your platform's secret settings once you deploy.
+**Check:** [http://localhost:3000](http://localhost:3000) shows Lantern's board with "No feedback yet". It's read-only until you add sign-in.
 
-`cherami build` copies the prebuilt board UI and your brand files into `dist/client`. [`cherami migrate`](/docs/reference/cli/#cherami-migrate) creates the board's tables in `board.db`. For Postgres, set `DATABASE_URL` to the database's `postgres://` URL for both `migrate` and `start`; it needs an empty database, or one the board already uses.
+The server never applies migrations itself. Run `migrate` before every new version starts.
 
-**Check:** `cherami migrate` lists `0001_initial.sql` to `0009_erase_person.sql`, and running it again says `cherami: no migrations to apply`. Then [http://localhost:3000](http://localhost:3000) shows Lantern's board with "No feedback yet".
+## 4. Put it online
 
-The server never applies migrations itself, not even on its first start. Run `cherami migrate` before you start a new version, every time; a migration that's already applied is skipped.
+1. Put a proxy with HTTPS in front, and forward your hostname to the server's port. Set `url` to the public address: sign-in and links use it, whatever the proxy forwards to.
+2. [Connect your OpenID Connect provider](/docs/guides/openid-connect/), with a new, empty database. Set the client secret as an environment variable.
+3. Tell `serve` which header your proxy puts the visitor's address in, such as `clientIpHeader: "x-forwarded-for"` or `"fly-client-ip"`. Otherwise everyone shares one rate limit. Set it only when every request comes through that proxy, because anyone can send the header.
 
-## 5. Choose the database
+**Check:** sign in at the public address, then run `pnpm exec cherami check https://feedback.lantern.example`.
 
-| Database            | `DATABASE_URL`                                                                                           | Notes                                                                                                                                                                          |
-| ------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A local SQLite file | `file:board.db`, or `file:/data/board.db`                                                                | Keep it on a disk or volume that survives deploys, and run one server. Back the file up like any database.                                                                     |
-| Turso               | `libsql://<database>.turso.io`                                                                           | Set `DATABASE_AUTH_TOKEN` to a Turso token, for both `cherami migrate` and the server. Several servers can share it.                                                           |
-| Postgres            | `postgres://<user>:<password>@<host>:5432/<database>`                                                    | Any Postgres server you run. Several servers can share it. `postgresql://` works too.                                                                                          |
-| Neon                | `postgresql://<user>:<password>@<endpoint>-pooler.<region>.aws.neon.tech/<database>?sslmode=verify-full` | The pooled URL (its host ends in `-pooler`), from the project's Connect dialog, with `sslmode=verify-full` (below). The direct URL works too.                                  |
-| Supabase            | `postgresql://postgres.<project>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres`            | The transaction pooler (port 6543), from the project's Connect dialog. Add `?sslmode=verify-full&sslrootcert=<path to Supabase's CA certificate>` to connect over TLS (below). |
+## In Docker
 
-### Postgres connections
-
-The board's server keeps one `pg` pool for its life, and a pool keeps up to 10 connections open by default. Each query borrows one; writes that belong together, such as a post and its author's vote, run in one transaction on one connection.
-
-On serverless platforms, where many short-lived instances each open their own pool, connect through your provider's pooler: Neon's pooled URL or Supabase's transaction pooler. Make the pool once, outside the request handler, so an instance reuses it, and keep its `max` small. The board never names a prepared statement or keeps session state between transactions, so it works through these transaction-mode poolers.
-
-`cherami migrate` works through the pooled URL too, since each migration is one transaction. Neon's and Supabase's direct URLs work as well.
-
-`pg` reads TLS settings from the URL. Use `sslmode=verify-full`, which checks the server's certificate and name: Neon's URL comes with `sslmode=require`, which `pg` treats the same way for now but warns about. Supabase signs its certificate with its own CA, so download the certificate from the project's database settings and point `sslrootcert` at it in the URL, for both `cherami migrate` and the server: the file must be on the server's disk, in the image for Docker. Where a path can't reach the running code, as in a [Vercel Function](/docs/guides/vercel/#5-choose-the-database), `cherami migrate` also takes the certificate's text from `DATABASE_CA_CERT`.
-
-## 6. Deploy in Docker
-
-A Dockerfile for the board's folder:
-
-```dockerfile title="apps/feedback/Dockerfile"
+```dockerfile title="Dockerfile"
 FROM node:22-slim
 WORKDIR /app
 RUN corepack enable
@@ -164,49 +124,26 @@ EXPOSE 3000
 CMD ["node", "server.ts"]
 ```
 
-Add `node_modules` and `dist` to a `.dockerignore`. Build the image, apply the migrations to the database on the volume, then start the server:
+Put `node_modules`, `dist`, `*.db*` and `.env*` in `.dockerignore`. Migrate the database on its volume, then start the board:
 
 ```sh
 docker build -t lantern-feedback .
 docker run --rm -v feedback-data:/data lantern-feedback pnpm run migrate
-docker run -d -p 3000:3000 -v feedback-data:/data -e CHERAMI_SECRET lantern-feedback
+docker run -d -p 3000:3000 -v feedback-data:/data -e BOARD_OIDC_CLIENT_SECRET lantern-feedback
 ```
 
-`-e CHERAMI_SECRET` passes the secret from your shell's environment; on a platform, set it in its secret settings. The server refuses to start without it when the config has `host`, or with one under 32 bytes. With Postgres, leave out the volume and pass the database's URL instead, as `-e DATABASE_URL` or your platform's secret settings, to both the migrate step and the server. Your deploy script runs the second line before every new version starts. On Fly, that's `release_command = "pnpm run migrate"` in `fly.toml`; Railway and Render have a pre-deploy command for it.
+On Fly, set `release_command = "pnpm run migrate"`. Railway and Render have a pre-deploy command for it.
 
-**Check:** the migrate step lists the migrations, and the board answers on port 3000.
+## Choose the database
 
-## 7. Serve it on your domain
+| Database    | `DATABASE_URL`                         | Notes                                               |
+| ----------- | -------------------------------------- | --------------------------------------------------- |
+| SQLite file | `file:/data/board.db`                  | One server only.                                    |
+| Turso       | `libsql://<database>.turso.io`         | Set `DATABASE_AUTH_TOKEN` for `migrate` and `start` |
+| Postgres    | `postgres://<user>:<password>@<host>…` | Several servers can share it.                       |
+| Neon        | The pooled URL, from **Connect**       | End it with `sslmode=verify-full`.                  |
+| Supabase    | The transaction pooler, port 6543      | See below.                                          |
 
-Put the board behind a proxy or load balancer that terminates TLS, such as Caddy, nginx or your platform's, and forward `feedback.lantern.example` to the server's port. Then, in `cherami.config.ts`:
+**Connect to Postgres over TLS** with `sslmode=verify-full`, which checks the server's certificate and name. Supabase uses its own CA: download its certificate from the database settings, keep it on the server's disk, and add `sslrootcert=<path>` to the URL too.
 
-1. Set `url` to `https://feedback.lantern.example`. The board answers every request at that origin, whatever address the proxy forwards to, so sign-in, the session cookie and links work behind it.
-2. Point `host` and `backLink` at Lantern's real URLs, and move sign-in into Lantern's server as [Connect sign-in](/docs/guides/sign-in/) shows.
-
-The board needs HTTPS in front of it: its session cookie is `Secure`, and browsers only keep that over HTTPS (or on `localhost`).
-
-The board limits sign-ins and `/mcp` requests per client address. Behind a proxy every request comes from the proxy, so tell `serve` which header your proxy puts the client's address in, such as `clientIpHeader: "fly-client-ip"` on Fly or `"x-forwarded-for"` behind your own. Set it only when every request comes through that proxy, since anyone can send the header.
-
-**Check:** `https://feedback.lantern.example` shows the board, and signing in from it returns you signed in.
-
-Then check the live board and Lantern's sign-in route end to end, with the secret in the environment:
-
-```sh
-CHERAMI_SECRET=… pnpm exec cherami check https://feedback.lantern.example
-```
-
-Run it after every deploy: it exits with 1 and names the problem when something's wrong. See [`cherami check`](/docs/reference/cli/#cherami-check).
-
-To serve the board on a path of Lantern's own site instead, see [Serve the board on a path](/docs/guides/path/#on-a-node-server).
-
-## Upgrade
-
-`cherami upgrade` works the same as on a Worker. After it, rebuild and apply any new migrations before the new version starts:
-
-```sh
-pnpm exec cherami upgrade
-pnpm run build
-pnpm run migrate
-```
-
-Then deploy as usual. See [Install and upgrade](/docs/guides/upgrade/).
+Transaction-mode poolers work, for the board and for `cherami migrate`. With many short-lived instances, connect through one, make the pool outside the request handler and keep its `max` small.

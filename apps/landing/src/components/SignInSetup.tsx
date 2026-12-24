@@ -268,7 +268,7 @@ export function SignInSetup() {
         {content}
         <noscript>
           <p>
-            <a href="/docs/guides/sign-in/">Read the sign-in guide</a> for setup without JavaScript.
+            <a href="/docs/guides/openid-connect/">Read the sign-in guide</a> for setup without JavaScript.
           </p>
         </noscript>
       </main>

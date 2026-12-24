@@ -1,157 +1,107 @@
 ---
 title: Turn on image uploads
-description: Let people attach up to 4 images to a new post, with an R2 bucket on a Worker or an S3-compatible bucket or private Vercel Blob store on Node and Vercel, and know the limits, the privacy rules and how admins remove an image.
+description: Let people attach up to 4 images to a new post, kept in private storage you give the board.
 ---
 
-Image uploads are off unless you turn them on. With them on, a signed-in person can attach up to 4 images when they post an idea or bug, and everyone sees them on the post's page. Boards that leave them off work exactly as before.
-
-The files live in storage you give the board, which depends on where it runs:
-
-| Where the board runs                                                  | Storage                                                                                                                     |
-| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| A Cloudflare Worker                                                   | An R2 bucket, bound as `IMAGES`.                                                                                            |
-| A [Node server](/docs/guides/node/) or [Vercel](/docs/guides/vercel/) | Any S3-compatible bucket (AWS S3, R2, Backblaze B2, Tigris, MinIO and the like), or on Vercel, a private Vercel Blob store. |
-
-Whichever it is, keep it private and keep it for this board alone. The board serves every image itself, from its own address, and checks who may see it, so the files never need a public URL or a custom domain. For anything else, see [Write a storage adapter](/docs/guides/storage-adapter/).
-
-## 1. Apply the migration
-
-Image uploads need the migration `0005_images.sql`, which adds the `post_images` table. Apply the board's migrations as you do for every upgrade: on a Worker,
-
-```sh
-pnpm exec wrangler d1 migrations apply DB --remote
+```ts title="cherami.config.ts"
+images: true,
 ```
 
-and on a Node server or Vercel, [`cherami migrate`](/docs/reference/cli/#cherami-migrate), which your deploy already runs.
+<Layers
+  title="The board checks each image, and serves it itself"
+  rows={[
+    [["Browser", "Shrinks the photo"]],
+    [["The board", "Checks the type, removes metadata, decides who can see it"]],
+    [["Your private storage", "R2, an S3-compatible bucket or Vercel Blob"]],
+  ]}
+/>
 
-## 2. Give the board storage
+**Keep the storage private, and use it for this board only.** Never give it a public address: that would show images from hidden posts.
 
-### On a Worker: an R2 bucket
+First, [apply the migrations](/docs/guides/upgrade/), which include `0005_images.sql`. Then add storage for where the board runs, set `images: true` and deploy.
 
-1. Create a bucket for the board's images:
+**Check:** add an image to a new post, and see it on the post's page.
 
-   ```sh
-   pnpm exec wrangler r2 bucket create my-board-images
-   ```
+## On Cloudflare: R2
 
-2. Bind it as `IMAGES` in `wrangler.jsonc`, beside `DB`:
+```sh
+pnpm exec wrangler r2 bucket create lantern-feedback-images
+```
 
-   ```jsonc title="wrangler.jsonc"
-   "r2_buckets": [
-     { "binding": "IMAGES", "bucket_name": "my-board-images" },
-   ],
-   ```
+```jsonc title="wrangler.jsonc"
+"r2_buckets": [
+  { "binding": "IMAGES", "bucket_name": "lantern-feedback-images" },
+],
+```
 
-Don't give the bucket a public URL or a custom domain. In `wrangler dev`, the binding is a local bucket on your computer.
+`wrangler dev` uses a local bucket.
 
-### On a Node server or Vercel: an S3-compatible bucket
+## On Node or Vercel: an S3-compatible bucket
 
-1. Create a private bucket at your provider, such as `my-board-images`, and an access key that can read, write and delete in it, and nothing else. On AWS, give the key `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket` on the bucket: without `s3:ListBucket`, AWS answers a missing file with 403 instead of 404, and the board reports it as an error.
-2. Install the request signer beside Cher Ami:
+```sh
+pnpm add aws4fetch
+```
 
-   ```sh
-   pnpm add aws4fetch
-   ```
+```ts title="server.ts"
+import { s3Storage } from "cherami/s3";
 
-3. Pass `storage` to `serve` (or `createFunction` on Vercel), with `s3Storage` from `cherami/s3`:
-
-   ```ts title="apps/feedback/server.ts"
-   import { s3Storage } from "cherami/s3";
-
-   const board = await serve({
-     config,
-     database,
-     storage: s3Storage({
-       endpoint: process.env.S3_ENDPOINT!,
-       region: process.env.S3_REGION!,
-       bucket: process.env.S3_BUCKET!,
-       accessKeyId: process.env.S3_ACCESS_KEY_ID!,
-       secretAccessKey: process.env.S3_SECRET_ACCESS_KEY!,
-     }),
-   });
-   ```
-
-   Keep the keys in your platform's secret settings, never in the code or the config.
-
-| Provider      | `endpoint`                                      | `region`                                 |
-| ------------- | ----------------------------------------------- | ---------------------------------------- |
-| AWS S3        | `https://s3.<region>.amazonaws.com`             | The bucket's region, such as `us-east-1` |
-| Cloudflare R2 | `https://<account-id>.r2.cloudflarestorage.com` | `auto`                                   |
-| Backblaze B2  | `https://s3.<region>.backblazeb2.com`           | The bucket's region                      |
-| Tigris        | `https://t3.storage.dev`                        | `auto`                                   |
-| MinIO         | Your server's address, `http://localhost:9000`  | `us-east-1`, unless you set one          |
-
-The [adapter reference](/docs/reference/adapters/#s3storage) has more on how it uses the bucket.
-
-### On Vercel: a private Vercel Blob store
-
-1. In the project's **Storage** tab, create a Blob store and set its access to **Private**, or run `vercel blob create-store my-board-images --access private --yes` from the linked project. Connecting it to the project adds `BLOB_STORE_ID`, and on Vercel the store is reached with the project's own short-lived OIDC token, so there's no key to keep.
-2. Install the Blob SDK, version 2.4 or later, beside Cher Ami:
-
-   ```sh
-   pnpm add @vercel/blob
-   ```
-
-3. Pass `storage` to `createFunction`, with `vercelBlobStorage` from `cherami/vercel-blob`:
-
-   ```ts title="apps/feedback/api/board.ts"
-   import { vercelBlobStorage } from "cherami/vercel-blob";
-
-   export default createFunction({ config, database, storage: vercelBlobStorage() });
-   ```
-
-Outside Vercel, such as on a Node server, the store is reached with its `BLOB_READ_WRITE_TOKEN` environment variable instead, or the token you pass as `vercelBlobStorage({ token })`. The adapter only ever stores and reads files as private, so a public store refuses its uploads: create the store as private.
-
-## 3. Turn on images
-
-Set `images: true` in the board's config, then deploy:
-
-```ts title="cherami.config.ts"
-export default defineConfig({
-  // …
-  images: true,
+const board = await serve({
+  config,
+  database,
+  storage: s3Storage({
+    endpoint: process.env.S3_ENDPOINT!,
+    region: process.env.S3_REGION!,
+    bucket: process.env.S3_BUCKET!,
+    accessKeyId: process.env.S3_ACCESS_KEY_ID!,
+    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY!,
+  }),
 });
 ```
 
-**Check:** sign in, select **New post** and add an image under **Images**. Post it: the post's page shows it, and so does the same page in a private window.
+On Vercel, pass the same `storage` to `createFunction`. Keep the keys in your platform's secret settings, and let them read, write and delete in this bucket and nothing else. On AWS, that's `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket`.
 
-If `images` is on and the board has no storage, the board refuses to start, or on a Worker answers 500 to every request. The [configuration errors](/docs/reference/configuration/#errors) list the messages.
+| Provider      | `endpoint`                                      | `region`                        |
+| ------------- | ----------------------------------------------- | ------------------------------- |
+| AWS S3        | `https://s3.<region>.amazonaws.com`             | The bucket's                    |
+| Cloudflare R2 | `https://<account-id>.r2.cloudflarestorage.com` | `auto`                          |
+| Backblaze B2  | `https://s3.<region>.backblazeb2.com`           | The bucket's                    |
+| Tigris        | `https://t3.storage.dev`                        | `auto`                          |
+| MinIO         | Your server's address                           | `us-east-1`, unless you set one |
 
-A board with its own database adapter needs one that [stores images](/docs/guides/database-adapter/#images).
+## On Vercel: Vercel Blob
 
-## What people see
+```sh
+pnpm add @vercel/blob
+vercel blob create-store lantern-feedback-images --access private --yes
+```
 
-- **In the New post sheet**, an **Images (optional)** field under Details: **Add images** opens the file picker, and on a computer people can also paste images or drop them on the field. Each image shows as a small square preview with a remove (×) button and uploads at once, with a thin progress bar. A file the board can't take is refused with its own message: a HEIC photo (save it as a JPEG first), another type, a file over 5 MB, or a 5th image. A failed upload keeps its preview with **Retry**. **Post** waits for uploads still running, and won't post while one has failed.
-- **On the post page**, the images sit in one row under the details, each at its own shape and the same height, scrolling sideways when they don't fit. Selecting one enlarges it, with ‹ "2 of 4" › to move between them; Escape or Close returns to the page.
-- **In the list**, a post with images shows an image icon and how many after its date.
+```ts title="apps/feedback/api/board.ts"
+import { vercelBlobStorage } from "cherami/vercel-blob";
 
-The browser shrinks each photo to about 2000 pixels on its longest side before it uploads it, which also leaves its metadata behind. The board doesn't rely on that: it checks every file again on its server. Every new text is in `labels`, and every new part can be styled through the [theme variables](/docs/reference/theme-variables/) and [page parts](/docs/reference/page-parts/).
+export default createFunction({ config, database, storage: vercelBlobStorage() });
+```
+
+Connect the store to the project. The board refuses to use a public store. Outside Vercel, it needs `BLOB_READ_WRITE_TOKEN`.
 
 ## Limits
 
-| Limit         | Value                                                                                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Per post      | 4 images, attached when the post is made. Authors can't add, change or remove images later.                                                                  |
-| Types         | JPEG, PNG, WebP and GIF. SVG and every other type are refused.                                                                                               |
-| Size          | 5 MB per file. On Vercel, a function takes at most 4.5 MB per request, so a file over that is refused there; the browser shrinks photos well below it first. |
-| Uploads       | 30 per person in 10 minutes and 100 in a day. A person over the limit is asked to wait.                                                                      |
-| Unused images | An image uploaded but never posted is deleted after an hour.                                                                                                 |
+| Limit         | Value                                               |
+| ------------- | --------------------------------------------------- |
+| Per post      | 4 images, added when the post is made               |
+| Types         | JPEG, PNG, WebP and GIF, never SVG                  |
+| Size          | 5 MB each, or 4.5 MB on Vercel                      |
+| Uploads       | 30 per person in 10 minutes, 100 a day              |
+| Unused images | Deleted after an hour, when something else is saved |
 
-## What the board checks
+## What the board protects
 
-- **The type, from the file itself.** The board reads the first bytes of each file to tell JPEG, PNG, WebP and GIF apart. The file's name and the type the browser claims are ignored, so a text file renamed to `.png` is refused.
-- **Location and other metadata.** The board removes EXIF and XMP from every JPEG before it stores it, including the place a phone photo was taken, so a photo can't publish where someone lives even if the browser step was skipped. Every file keeps only the parts it needs to show: the image itself, its colour profile and, for PNG, WebP and GIF, transparency and animation. Everything else goes, whatever the format, including C2PA (content credentials, which can hold a location), comments, text and any private data. A JPEG loses its rotation flag with the rest, so a photo uploaded without the board's page that relied on it can show turned.
-- **Random names.** Each image is stored and served under a random ID, never under the uploader's file name.
-- **Serving.** Images are served from the board's own address, at `/api/images/<id>`, with their real type, `X-Content-Type-Options: nosniff` and a long private cache. The images of a hidden post answer 404 to everyone but admins, and so do removed images and uploads that were never posted.
+- It reads the type from the file itself, and ignores the name and type the browser claims.
+- It removes EXIF, XMP, comments and other metadata from every file, so a photo never shows where it was taken.
+- It stores files under random IDs, and serves them with their real type and `nosniff`.
+- Images of hidden posts answer 404 to everyone but admins. Removed images and uploads nobody posted answer 404 too.
 
-## Remove an image
+## Turn it off
 
-Admins can [remove any image](/docs/guides/moderation/#remove-an-image) from a post, and undo it for a few seconds. Images can only be removed this way, not in **Edit post**.
+`images: false` stops new uploads only. Keep the storage connected while posts have images. Without it, posts show no images until you connect it again.
 
-The API behind it: `DELETE /api/posts/<post>/images/<image>` removes an image, and `PUT` on the same address undoes the removal for up to 20 seconds. Both are for admins only.
-
-## Turn images off later
-
-Setting `images` back to `false` stops new uploads only. Posts that already have images keep showing them, the board keeps serving them, and admins can still remove them.
-
-Keep the storage (the `IMAGES` binding, or `storage` on Node and Vercel) as long as posts have images. Without it, the board starts, but shows no images on any post and answers 404 for their addresses. Their records stay, so putting the storage back brings them back.
+For any other storage, [write a storage adapter](/docs/guides/storage-adapter/).

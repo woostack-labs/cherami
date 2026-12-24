@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import { readOrigins } from "../origins.ts";
+import { MOVED_PAGES } from "../src/lib/moved.ts";
 import { INDEXABLE } from "../src/lib/site.ts";
 
 /** The static assets binding (Workers Static Assets). */
@@ -21,8 +22,8 @@ export interface Env {
  * - The site's host (SITE_ORIGIN) serves the prerendered site from the internal /site/ namespace.
  * - Any other host is rejected.
  *
- * Automatic HTML handling is off, so this also owns the canonical trailing-slash redirects, the
- * 404 page, and the headers a _headers file would otherwise set.
+ * Automatic HTML handling is off, so this also owns the canonical trailing-slash redirects,
+ * moved pages, the 404 page, and the headers a _headers file would otherwise set.
  */
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -42,6 +43,8 @@ async function site(request: Request, url: URL, assets: Assets, origin: string):
   }
   const path = url.pathname;
   if (!isPublicPath(path)) return notFound(request, url, assets);
+  const moved = MOVED_PAGES[`${path.replace(/\/(index\.html)?$/, "")}/`];
+  if (moved) return redirect(origin, url, moved);
 
   if (path.endsWith("/")) {
     const page = await lookup(request, url, assets, `${path}index.html`);

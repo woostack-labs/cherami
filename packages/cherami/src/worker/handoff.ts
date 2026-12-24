@@ -319,7 +319,7 @@ export function jwtAuth(options: JwtAuthOptions): AuthAdapter {
   if (options.secret !== undefined) checkSecret(options.secret);
   else if (!keySourceOrNull(options)) {
     throw new Error(
-      "cherami: `host.jwksUrl` is missing and CHERAMI_SECRET isn't set. Set the CHERAMI_SECRET secret (see Connect sign-in), or set `host.jwksUrl`, or pass the keys in-process: `jwtAuth({ url, host, keys })`",
+      "cherami: `host.jwksUrl` is missing and CHERAMI_SECRET isn't set. Set the CHERAMI_SECRET secret (see Connect an existing app), or set `host.jwksUrl`, or pass the keys in-process: `jwtAuth({ url, host, keys })`",
     );
   }
   return {

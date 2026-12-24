@@ -1,71 +1,48 @@
 ---
 title: The cherami command
-description: Every cherami command and option, its exit codes, and exactly what cherami init writes.
+description: Every command and option, and exactly what cherami init writes.
 ---
 
-The package installs a `cherami` command. Run it with `pnpm exec cherami` in the board's folder.
+```sh
+pnpm exec cherami <command>   # in the board's folder
+```
 
-| Command           | Does                                                                                         |
-| ----------------- | -------------------------------------------------------------------------------------------- |
-| `cherami init`    | Writes a new board's files into the current folder.                                          |
-| `cherami upgrade` | Moves the board to a newer release and prints what changed.                                  |
-| `cherami build`   | Copies the prebuilt board UI and your brand files into `dist/client`, for Wrangler's assets. |
-| `cherami theme`   | Writes `theme.css` from W3C Design Tokens. See [Write a theme](/docs/guides/theme/).         |
-| `cherami migrate` | Applies the board's migrations to a Node server's or Vercel project's database.              |
-| `cherami check`   | Checks a live board and its database, with extra sign-in checks for legacy handoffs.         |
+| Command                               | Does                                                            |
+| ------------------------------------- | --------------------------------------------------------------- |
+| [`cherami init`](#cherami-init)       | Writes a new Cloudflare board's files                           |
+| [`cherami build`](#cherami-build)     | Copies the board's UI and your brand files where they're served |
+| [`cherami migrate`](#cherami-migrate) | Applies the migrations on Node and Vercel                       |
+| [`cherami check`](#cherami-check)     | Tests a live board                                              |
+| [`cherami upgrade`](#cherami-upgrade) | Installs a newer release and prints what changed                |
+| [`cherami theme`](#cherami-theme)     | Makes `theme.css` from design tokens                            |
 
 ## cherami init
 
-Run it in the board's folder after installing the package. It asks for each answer you don't pass as a flag:
-
-```sh
-pnpm exec cherami init
-```
-
-Pass every answer, or `--yes`, and it asks nothing, so a script or an agent can run it:
-
 ```sh
 pnpm exec cherami init --name Lantern --url https://feedback.lantern.example \
-  --app-url https://lantern.example --sign-in --admin user_123 --yes
+  --app-url https://lantern.example --no-sign-in --yes
 ```
 
-| Option                      | Answer                                                                                                                                                                                                  | Default                                           |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `--name <name>`             | Your app's name, shown in the board's header and its back link.                                                                                                                                         | none                                              |
-| `--url <url>`               | The board's address, `url` in the config: its own host, such as `https://feedback.lantern.example`, or a path on your site, such as `https://lantern.example/feedback`. `--origin` is its earlier name. | `http://localhost:8787`                           |
-| `--app-url <url>`           | Your app's address: the back link, and the start of the sign-in addresses.                                                                                                                              | none                                              |
-| `--sign-in`, `--no-sign-in` | Whether people sign in through your app to post and vote. Without it the board is read-only.                                                                                                            | `--sign-in`                                       |
-| `--sign-in-url <url>`       | `host.signInUrl`, your app's sign-in route, with `{returnTo}`.                                                                                                                                          | `<app-url>/feedback/sign-in?return_to={returnTo}` |
-| `--jwks-url <url>`          | `host.jwksUrl`: sign in with a key pair instead of the shared secret. Never asked.                                                                                                                      | none: the shared secret                           |
-| `--issuer <issuer>`         | `host.issuer`, the issuer your app signs into its tokens. Any string, usually a URL. Never asked.                                                                                                       | none                                              |
-| `--admin <id>`              | A host user ID that may moderate the board. Repeat it, or separate IDs with commas.                                                                                                                     | none                                              |
-| `--yes`, `-y`               | Take the default for every answer you didn't pass, and ask nothing.                                                                                                                                     |                                                   |
-| `--force`                   | Replace files that already exist.                                                                                                                                                                       |                                                   |
+It asks for each answer you leave out, or takes the default with `--yes`. Its sign-in options are for [signed handoffs](/docs/guides/signed-handoffs/). For OpenID Connect, use `--no-sign-in` and add [`oidc`](/docs/guides/openid-connect/) yourself.
 
-`--name` and `--app-url` have no default. Without a terminal to ask in, such as in CI, `init` names the answers it's missing and stops rather than wait; pass them, or `--yes` for the ones with defaults.
+| Option                      | Sets                                                                         | Default                         |
+| --------------------------- | ---------------------------------------------------------------------------- | ------------------------------- |
+| `--name <name>`             | Your app's name                                                              | none                            |
+| `--url <url>`               | The board's address. `--origin` is the old name.                             | `http://localhost:8787`         |
+| `--app-url <url>`           | Your app's address                                                           | none                            |
+| `--sign-in`, `--no-sign-in` | Whether people sign in through your app                                      | `--sign-in`                     |
+| `--sign-in-url <url>`       | `host.signInUrl`                                                             | `/feedback/sign-in` in your app |
+| `--jwks-url <url>`          | `host.jwksUrl`, for a [key pair](/docs/guides/key-pair/) instead of a secret | none                            |
+| `--issuer <issuer>`         | `host.issuer`                                                                | none                            |
+| `--admin <id>`              | `host.adminUserIds`. Repeat it, or use commas.                               | none                            |
+| `--yes`, `-y`               | Every default, with no questions                                             |                                 |
+| `--force`                   | Replaces files that exist. Without it, `init` changes nothing and stops.     |                                 |
 
-`init` never changes a file that's already there. If any file it writes exists, or `package.json` already has a different `dev` or `deploy` script or a `type` other than `module`, it lists them, writes nothing and exits with 1. Add `--force` to replace them.
-
-With sign-in, it makes the secret the board and your app share: 32 random bytes, written as 43 base64url characters, in `.dev.vars` as `CHERAMI_SECRET`. `wrangler dev` reads that file, and the `.gitignore` it writes keeps it out of git. If `.dev.vars` already has a `CHERAMI_SECRET`, `init` keeps it; any other lines in the file stay. The secret is never printed and never written to another file. `init` prints the command that sets it on the board (`wrangler secret put CHERAMI_SECRET`, reading it from `.dev.vars`) as a step before the deploy, since a board with only the secret answers 500 to every request until it has one, and what your app needs. With `--jwks-url`, the board signs in with a [key pair](/docs/guides/sign-in/#use-a-key-pair) instead and `init` makes no secret.
-
-It doesn't change your app either. With sign-in, it prints the route your app's server needs, with the `cherami/host` code for it (`signInHandler`, or the key set and sign-in routes for a key pair); [Connect sign-in](/docs/guides/sign-in/) explains it. Then it prints the next steps: run the board with `pnpm dev`, and before you deploy, create the D1 database and put its `database_id` in `wrangler.jsonc`.
-
-For a board on the web, `wrangler.jsonc` also gets the route that sends the board its requests, after `d1_databases`. At the root of its own host, that's a Custom Domain:
-
-```jsonc
-  // The board on its own hostname, as a Custom Domain.
-  "routes": [
-    { "pattern": "feedback.lantern.example", "custom_domain": true },
-  ],
-```
-
-Under a path of your site, such as `--url https://lantern.example/feedback`, it's [two zone routes](/docs/guides/path/#2-route-the-path-to-the-board), on the zone named by the hostname's last two labels.
-
-Change `zone_name` if your domain is under a two-part suffix such as `example.co.uk`. For a local address such as the default, `init` writes no route and prints both shapes to choose from before you deploy.
+With sign-in on, it puts a new random `CHERAMI_SECRET` in `.dev.vars`, or keeps the one there. It never prints it. It then prints the route your app needs, and what to do before you deploy.
 
 ### What init writes
 
-These are the files for the [Quick start](/docs/quick-start/)'s answers: Lantern, with the board on `http://localhost:8787`, Lantern on `http://localhost:8788` and sign-in. Your answers change the names and addresses.
+For `--name Lantern --app-url http://localhost:8788 --yes`:
 
 ```ts title="src/worker.ts"
 // SPDX-License-Identifier: MIT
@@ -101,8 +78,6 @@ export default createWorker(config);
 }
 ```
 
-The Worker and the database are named after `--name`. `migrations_dir` is where the package keeps its migrations, so Wrangler finds a new release's by itself.
-
 ```text title=".gitignore"
 # SPDX-License-Identifier: MIT
 node_modules/
@@ -136,7 +111,7 @@ export default defineConfig({
 CHERAMI_SECRET=<43 random base64url characters>
 ```
 
-With `--admin`, `host` also gets `adminUserIds`. With `--jwks-url`, it gets `jwksUrl` in place of the comment, and `issuer` with `--issuer`. With `--no-sign-in`, the board is read-only and the config has no `host`:
+With `--no-sign-in`, there's no `.dev.vars`, and the config is:
 
 ```ts title="cherami.config.ts (--no-sign-in)"
 // SPDX-License-Identifier: MIT
@@ -149,7 +124,7 @@ export default defineConfig({
   logo: { src: "./logo.svg", alt: "" },
   backLink: { label: "Back to Lantern", href: "http://localhost:8788" },
   theme: "./theme.css",
-  // No host: a read-only board. Add one to let people sign in and post (see "Connect sign-in").
+  // No host: a read-only board. Add one to let people sign in and post (see "Choose how people sign in").
 });
 ```
 
@@ -168,41 +143,14 @@ export default defineConfig({
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#a8660d"/></svg>
 ```
 
-In `package.json`, it sets `"type": "module"`, so Node loads the TypeScript config, and adds two scripts that apply the migrations before the board runs:
+`package.json` gets `"type": "module"` and two scripts:
 
 ```json title="package.json (scripts)"
 "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
 "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy"
 ```
 
-Run the deploy script with `pnpm run deploy`: `pnpm deploy` is a different pnpm command.
-
-## cherami upgrade
-
-Run it in the board's folder to move to the latest release:
-
-```sh
-pnpm exec cherami upgrade
-```
-
-It finds the newest `vX.Y.Z` tag of [woostack-labs/cherami](https://github.com/woostack-labs/cherami) with `git ls-remote`, which needs no token, and compares it with the installed version. If there's a newer one, it installs that tag with the folder's package manager, found from the lockfile here or in a folder above (pnpm, npm, Yarn or Bun). Then it prints the changelog sections between the two versions, from the newly installed `CHANGELOG.md`, with any breaking changes and new migrations called out.
-
-It never applies migrations or deploys. It prints those as the next steps: the `deploy` script if `init` added it, or the Wrangler commands.
-
-| Option        | Does                                                                                                        |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
-| `--to vX.Y.Z` | Moves to that release instead of the newest, including a pre-release or an older version.                   |
-| `--check`     | Only reports whether a newer release exists, and installs nothing. With `--to`, compares with that release. |
-
-Pre-releases such as `v1.0.0-rc.1` are skipped unless `--to` names one.
-
-| Exit code | Means                                                                                               |
-| --------- | --------------------------------------------------------------------------------------------------- |
-| 0         | Current, or upgraded. With `--check`: no newer release.                                             |
-| 1         | Something failed, such as no network or no lockfile. The message says what.                         |
-| 2         | With `--check`: a newer release is available, or with `--to`, that release isn't the installed one. |
-
-So a scheduled CI job can run `pnpm exec cherami upgrade --check` and flag a new release when it exits with 2.
+With a public `--url`, `wrangler.jsonc` also gets the board's `routes`: a Custom Domain, or [two routes for a path](/docs/guides/path/). For a path, check `zone_name` if your domain ends in two parts, such as `example.co.uk`.
 
 ## cherami build
 
@@ -210,15 +158,7 @@ So a scheduled CI job can run `pnpm exec cherami upgrade --check` and flag a new
 pnpm exec cherami build [--config cherami.config.ts] [--out dist/client]
 ```
 
-Checks the config, then copies the prebuilt board UI and the config's local brand files into `--out`, the brand files under `brand/`. The `wrangler.jsonc` that `init` writes runs it before every dev and deploy. Its errors are in the [configuration reference](/docs/reference/configuration/).
-
-## cherami theme
-
-```sh
-pnpm exec cherami theme <tokens.json…> --map <mapping.json> [--out theme.css]
-```
-
-Writes `theme.css` from W3C Design Tokens and a mapping of `--ca-*` variables to tokens, or prints it without `--out`. See [Write a theme](/docs/guides/theme/).
+Checks the config and writes the files. Wrangler runs it before every dev and deploy. Its errors are in [Configuration](/docs/reference/configuration/#errors).
 
 ## cherami migrate
 
@@ -226,26 +166,18 @@ Writes `theme.css` from W3C Design Tokens and a mapping of `--ca-*` variables to
 pnpm exec cherami migrate [--database <url>]
 ```
 
-Applies the board's pending migrations to the database of a board on a [Node server](/docs/guides/node/) or [Vercel](/docs/guides/vercel/), in order, each one in a transaction. A Worker's D1 database doesn't use it: Wrangler applies those with `wrangler d1 migrations apply`.
+Applies new migrations, in order, each in a transaction. Running it again changes nothing. Run it before each new version starts: the board never does it itself. On Cloudflare, use `wrangler d1 migrations apply` instead.
 
-| Option             | Does                                                                                                                                                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--database <url>` | The database to migrate: a libSQL URL, such as `file:board.db` for a local file or `libsql://<database>.turso.io` for Turso, or a Postgres URL, `postgres://…` or `postgresql://…`. Default: `DATABASE_URL`. |
+| Setting               | Is                                                                                                  |
+| --------------------- | --------------------------------------------------------------------------------------------------- |
+| `--database <url>`    | `file:board.db`, `libsql://…` or `postgres://…`. Default: `DATABASE_URL`.                           |
+| `DATABASE_AUTH_TOKEN` | A Turso token                                                                                       |
+| `DATABASE_CA_CERT`    | A Postgres server's CA certificate, as text. Then leave `sslmode` and `sslrootcert` out of the URL. |
 
-A Turso database's token comes from the `DATABASE_AUTH_TOKEN` environment variable, so it never shows up in your shell history or process list. For Postgres, `DATABASE_CA_CERT` can hold the PEM text of the CA certificate the server's certificate must chain to, such as Supabase's. `pg` then checks the certificate and the server's name; leave `sslmode` and `sslrootcert` out of the URL, which would override it. A libSQL database needs `@libsql/client` installed beside `cherami`, and a Postgres database needs `pg`. On Postgres, a migration holds a lock while it runs, so two deploys migrating at once take turns, and it works through a transaction-mode pooler such as Neon's pooled URL.
-
-It records each migration it applies in a `cherami_migrations` table, so running it again applies only what a new release added, and a second run changes nothing. A migration that fails is rolled back whole and isn't recorded, so you can fix the cause and run it again.
-
-It runs only when you run it. A board's server never applies migrations when it starts, and neither `cherami init` nor `cherami upgrade` runs it. Run it from your deploy script, before the new server starts, the same way a Worker's `deploy` script runs `wrangler d1 migrations apply` before `wrangler deploy`.
-
-| Message                                                                                                                             | Means                                                                               |
-| ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `cherami migrate needs --database or DATABASE_URL`                                                                                  | Pass the database's URL, or set `DATABASE_URL`.                                     |
-| `cherami migrate: can't migrate a <scheme> database; use a libSQL URL (file:, libsql://, https://) or a Postgres URL (postgres://)` | The URL isn't a database it knows. Use a `file:`, `libsql://` or `postgres://` URL. |
-| `cherami migrate: a libSQL database needs @libsql/client; install it beside cherami`                                                | Install `@libsql/client` in the board's folder.                                     |
-| `cherami migrate: a Postgres database needs pg; install it beside cherami`                                                          | Install `pg` in the board's folder.                                                 |
-
-It exits with 0 when the database is up to date, and with 1 when something failed.
+- `cherami migrate needs --database or DATABASE_URL`
+- `cherami migrate: can't migrate a <scheme> database; use a libSQL URL (file:, libsql://, https://) or a Postgres URL (postgres://)`
+- `cherami migrate: a libSQL database needs @libsql/client; install it beside cherami`
+- `cherami migrate: a Postgres database needs pg; install it beside cherami`
 
 ## cherami check
 
@@ -253,30 +185,46 @@ It exits with 0 when the database is up to date, and with 1 when something faile
 pnpm exec cherami check <board url> [--secret <secret>] [--issuer <issuer>] [--config cherami.config.ts]
 ```
 
-Checks that the board answers at its configured address and that its database is ready, through `/api/health`. The address is the board's `url`, whether it's on its own host (`https://feedback.lantern.example`) or under a path (`https://lantern.example/feedback`). Run it after every deploy. Each step reports `pass`, `FAIL` or `skip`; see [What cherami check reports](/docs/guides/sign-in/#what-cherami-check-reports) for failures and fixes.
+Run it after every deploy. It exits with 1 when a step fails, and prints the fix.
 
-**OpenID Connect boards:** The command checks the board and database without contacting the provider. It reports that provider sign-in was not verified. To [check sign-in](/docs/guides/sign-in/#check-sign-in), open the actual board in a browser, sign in normally and confirm the board and account after reload.
+| Board           | What it tests                                                                                |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| Any             | The address, and the database through `/api/health`                                          |
+| OpenID Connect  | Nothing more. Sign in with a browser to test the provider.                                   |
+| Signed handoffs | Your sign-in route, its answer to a foreign `return_to`, automatic sign-in, and your key set |
+| With the secret | Also signs a test user, `cherami-check`, in and out, with a sign-in token and a launch link  |
 
-**Legacy signed-handoff boards:** Without a shared secret, the sign-in probes only read. They check that:
+| Option              | Default                                                                      |
+| ------------------- | ---------------------------------------------------------------------------- |
+| `--secret <secret>` | `CHERAMI_SECRET` from the environment, then from `.dev.vars`. Never printed. |
+| `--issuer <issuer>` | `host.issuer` in the config here                                             |
+| `--config <path>`   | `cherami.config.ts`, when the folder has one                                 |
 
-1. sign-in is configured (`host`), and your app's sign-in route sends someone signed out to its sign-in, keeping the return URL. A login address without the return URL is a `skip`, since your app may keep it in its session;
-2. the sign-in route doesn't honour a `return_to` that isn't the board: another host, and for a board on a path, a path that only starts like it. A 400 passes, and a redirect to that address or a token fails. A route that sends someone signed out to its login first, as `handoffRedirect` in [Build the route yourself](/docs/guides/sign-in/#build-the-route-yourself) does, can't show the check either way, so it asks again with `prompt=none`, which a route answers at once. A refusal counts only if the route doesn't refuse the same request for the board's own address too. If the route still goes to its login, or refuses every `prompt=none` request, the step says `skip`. The round trip's secret can't help here: it signs tokens for the board, not sign-ins to your app;
-3. with `host.autoSignIn` on, the route answers a `prompt=none` request with `#error=login_required` and no login screen;
-4. with a key pair, the key set at `host.jwksUrl` has a usable key. It reads `host.jwksUrl` from `cherami.config.ts` in the folder it runs in.
+The test user never posts or votes. Its ID and name stay in the database, and it must never be an admin.
 
-With the legacy shared secret it also runs the round trip with a test user, ID `cherami-check` and name "cherami check": it signs a sign-in token for the user, checks the board accepts it, then signs out; then the same with a launch token, as [`createLaunchUrl`](/docs/guides/native-app/) makes. It compares the board's clock with this machine's, and when the board refuses the token it says whether the secret, the audience or the clock is wrong.
+`GET /api/health` also suits an uptime monitor. It answers `{ "status": "ok" }`, or 503 with one of these in `error`:
 
-The test user never posts, votes or moderates, and the check never touches a post. It writes only what any sign-in writes: the user's ID and name, each token's ID until it expires, a session that it deletes at once, and the sign-in rate limit's counter. Exchanging the launch token makes a session too, like any sign-in, and the check deletes it the same way. If `host.adminUserIds` names `cherami-check`, the check fails, since the test user must never be an admin.
+- `database_not_migrated`: apply the migrations.
+- `database_unavailable`: check the database's address and token.
+- `board_storage_unavailable`: the database belongs to another board or way of signing in, or has no migration `0008`.
 
-| Legacy sign-in option | Does                                                                                                                                                        |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--secret <secret>`   | The board's `CHERAMI_SECRET`, for the round trip. Default: `CHERAMI_SECRET` from the environment, then from `.dev.vars` in this folder. It's never printed. |
-| `--issuer <issuer>`   | The board's `host.issuer`, when it sets one. Default: the one in `cherami.config.ts` here.                                                                  |
-| `--config <path>`     | The board's config, for `host.jwksUrl`, `host.issuer` and `host.algorithms`. Default: `cherami.config.ts`, when the folder has one.                         |
+## cherami upgrade
 
-`/api/health` answers `{ "status": "ok" }`, or 503 with `database_not_migrated`, `database_unavailable`, or `board_storage_unavailable` in the `error` field. `board_storage_unavailable` means the store can't be used with this board's sign-in configuration, such as an OIDC board without migration `0008`, or a legacy board pointing at an OIDC-bound store. If the store is allowed, the route reads one page of posts and looks up a session that can't exist, without returning any rows. With `appDetails` on, it also checks that migration `0007`'s tables and columns are present without reading their rows or logging the database error from that check. With the setting off, it does not check those tables. An uptime monitor can use the route too.
+```sh
+pnpm exec cherami upgrade [--to vX.Y.Z] [--check]
+```
 
-| Exit code | Means                                                  |
-| --------- | ------------------------------------------------------ |
-| 0         | Every step passed or was skipped.                      |
-| 1         | A step failed, or the address isn't a board's address. |
+Installs the newest release with your package manager, and prints the changelog in between. It never applies migrations or deploys: see [Upgrade and back up](/docs/guides/upgrade/).
+
+| Option        | Does                                                                              |
+| ------------- | --------------------------------------------------------------------------------- |
+| `--to vX.Y.Z` | Installs that release, even an older one or a pre-release                         |
+| `--check`     | Installs nothing. Exits with 0 when you're current, 2 when you're not, 1 on error |
+
+## cherami theme
+
+```sh
+pnpm exec cherami theme <tokens.json…> --map <mapping.json> [--out theme.css]
+```
+
+Prints the theme, or writes it to `--out`. See [Write a theme](/docs/guides/theme/#make-the-theme-from-design-tokens).

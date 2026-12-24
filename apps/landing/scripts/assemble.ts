@@ -2,6 +2,7 @@
 // See LICENSE for the additional term under section 7(b).
 /**
  * Assembles the deployable Worker after `astro build`:
+ * - fails on an internal link or anchor that leads nowhere;
  * - copies the site (out/site/) into dist/assets/site/, the internal /site/ namespace, leaving
  *   out _headers and _redirects (the Worker owns headers and redirects);
  * - writes dist/worker/wrangler.jsonc: the `landing` Worker, its assets, and SITE_ORIGIN as a var.
@@ -9,8 +10,11 @@
  * Run through `pnpm build`.
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { readOrigins } from "../origins.ts";
+import { MOVED_ANCHORS, MOVED_PAGES } from "../src/lib/moved.ts";
+import { brokenLinks } from "./links.ts";
 
 const root = new URL("../", import.meta.url);
 const built = new URL("out/site/", root);
@@ -28,6 +32,15 @@ const unslashed = readdirSync(built, { recursive: true, encoding: "utf8" })
   );
 if (unslashed.length)
   throw new Error(`assemble: links without a trailing slash:\n${[...new Set(unslashed)].join("\n")}`);
+
+const files = readdirSync(built, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => relative(fileURLToPath(built), join(entry.parentPath, entry.name)));
+const broken = brokenLinks(files, (file) => readFileSync(new URL(file, built), "utf8"), [
+  ...Object.values(MOVED_PAGES),
+  ...Object.values(MOVED_ANCHORS).flatMap((anchors) => Object.values(anchors)),
+]);
+if (broken.length) throw new Error(`assemble: links to missing pages or anchors:\n${broken.join("\n")}`);
 
 rmSync(dist, { recursive: true, force: true });
 cpSync(built, new URL("assets/site/", dist), {

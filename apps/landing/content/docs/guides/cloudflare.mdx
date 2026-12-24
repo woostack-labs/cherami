@@ -1,0 +1,76 @@
+---
+title: Put the board online on Cloudflare
+description: Deploy the quick start's board as its own Worker with a D1 database, on a hostname of your own.
+---
+
+<Layers
+  title="One Worker for the board, separate from your app"
+  rows={[
+    ["feedback.lantern.example"],
+    [["Worker", "Pages, API, /mcp, UI and your theme"]],
+    [
+      ["D1", "Posts, votes, sessions"],
+      ["R2", "Images, if you turn them on"],
+    ],
+  ]}
+/>
+
+You need the board from the [quick start](/docs/quick-start/), a Cloudflare account with your domain on it, and an OpenID Connect provider that's online, not the one on your computer.
+
+## 1. Keep the local board
+
+The next steps change the board's address and provider, which would leave `pnpm dev` with nobody to sign in. So give the local board its own copy of the settings first:
+
+```sh
+cp cherami.config.ts cherami.local.ts
+cp wrangler.jsonc wrangler.local.jsonc
+sed 's/cherami.config/cherami.local/' src/worker.ts > src/worker.local.ts
+pnpm pkg set scripts.dev="wrangler d1 migrations apply DB --local -c wrangler.local.jsonc && NODE_EXTRA_CA_CERTS=local/cert.pem wrangler dev -c wrangler.local.jsonc --local-protocol https --https-key-path local/key.pem --https-cert-path local/cert.pem"
+```
+
+In `wrangler.local.jsonc`, change these three values and leave the rest:
+
+```jsonc title="wrangler.local.jsonc"
+"main": "src/worker.local.ts",
+"build": { "command": "cherami build --config cherami.local.ts --out dist/local" },
+"assets": {
+  "directory": "dist/local",
+```
+
+**Check:** stop `pnpm dev` and start it again, with Keycloak running. It still opens the board at `https://localhost:8787`, with your posts, and you can sign in.
+
+From now on, `pnpm dev` runs the local board and `pnpm run deploy` the live one. They share the installed Cher Ami, so you can try an upgrade locally first. When you change other settings, such as the theme or `comments`, change both config files. If Keycloak is gone or its certificate has expired, run `docker rm -f lantern-sign-in`, then the `openssl` and `docker run` commands from [the quick start](/docs/quick-start/#2-start-the-sign-in-provider) again.
+
+## 2. Put the board online
+
+1. Create a database for this board only, and put the `database_id` it prints in `wrangler.jsonc`:
+
+   ```sh
+   pnpm exec wrangler d1 create lantern-feedback
+   ```
+
+2. Add the board's hostname to `wrangler.jsonc`, after `d1_databases`. To put the board on a path of your site instead, see [Serve the board on a path](/docs/guides/path/).
+
+   ```jsonc title="wrangler.jsonc"
+   "routes": [{ "pattern": "feedback.lantern.example", "custom_domain": true }],
+   ```
+
+3. In `cherami.config.ts`, set `url` to `https://feedback.lantern.example`, and `oidc` to your real provider, with `environment: "production"`. [Connect your OpenID Connect provider](/docs/guides/openid-connect/) covers it.
+
+4. Give the Worker the client secret:
+
+   ```sh
+   pnpm exec wrangler secret put BOARD_OIDC_CLIENT_SECRET
+   ```
+
+5. Deploy. The script applies the migrations to the real database first. Include `run`, because `pnpm deploy` is a different command:
+
+   ```sh
+   pnpm run deploy
+   ```
+
+**Check:** this says `pass` for the address and the database. Then sign in at the board's address and post.
+
+```sh
+pnpm exec cherami check https://feedback.lantern.example
+```
