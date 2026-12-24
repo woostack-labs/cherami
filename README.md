@@ -15,7 +15,7 @@ You need Node 22.18 or later and pnpm 10. Releases are git tags; there's no npm 
 ```sh
 mkdir feedback && cd feedback
 pnpm init && pnpm pkg set type=module
-pnpm add github:woostack-labs/cherami#v0.8.0
+pnpm add github:woostack-labs/cherami#v0.9.0
 pnpm add -D wrangler
 pnpm exec cherami init --name Lantern --app-url http://localhost:8788 --no-sign-in --yes
 pnpm dev   # http://localhost:8787
