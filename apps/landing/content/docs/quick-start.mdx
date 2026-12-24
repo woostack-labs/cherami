@@ -30,12 +30,13 @@ pnpm pkg set type=module
 pnpm add github:woostack-labs/cherami#v0.10.0
 pnpm add -D wrangler
 pnpm exec cherami init --name Lantern --url https://localhost:8787 \
-  --app-url https://lantern.example --no-sign-in --yes
+  --oidc-issuer https://localhost:8443/realms/lantern --oidc-client-id feedback-board \
+  --oidc-approved-subject 9f1c2f4e-6d0b-4c55-9a53-0c6f0a7b1e01 --yes
 ```
 
-Use `--no-sign-in` even though you want sign-in. The option is only about sign-in through an existing app, and you add OpenID Connect in step 3.
+The `--oidc` options connect the board to the provider you start next: its address, the board's ID there, and who may use the board, by the provider's ID for them. The one here is Maya's.
 
-**Check:** `cherami init` lists the files it wrote, starting with `src/worker.ts`. Skip the next steps it prints, and ignore pnpm's note about build scripts.
+**Check:** `cherami init` lists the files it wrote, starting with `src/worker.ts`. Skip the next steps it prints: the ones below replace them. Ignore pnpm's note about build scripts.
 
 ## 2. Start the sign-in provider
 
@@ -86,54 +87,24 @@ docker run -d --name lantern-sign-in --user "$(id -u):0" -p 127.0.0.1:8443:8443 
   --https-certificate-key-file=/opt/keycloak/data/import/key.pem
 ```
 
-**Check:** this prints a line of JSON that starts with `{"realm":"lantern"`. Keycloak takes a minute or two to start, and until then `curl` fails with a connection or SSL error. If it keeps failing, `docker logs lantern-sign-in` says why.
+**Check:** the command below prints a line of JSON that starts with `{"realm":"lantern"`. Keycloak takes a minute or two to start, and until then `curl` fails with a connection or SSL error. If it keeps failing, `docker logs lantern-sign-in` says why.
 
 ```sh
 curl --cacert local/cert.pem https://localhost:8443/realms/lantern
 ```
 
-## 3. Connect the two
+## 3. Sign in and post
 
-Replace everything in `cherami.config.ts`. `approvedSubjects` lists who may use the board, by the provider's ID for them. This one is Maya's, from the file above:
-
-```ts title="cherami.config.ts"
-import { defineConfig } from "cherami/config";
-
-export default defineConfig({
-  url: "https://localhost:8787",
-  name: "Lantern",
-  label: "Feedback",
-  logo: { src: "./logo.svg", alt: "" },
-  backLink: { label: "Back to Lantern", href: "https://lantern.example" },
-  theme: "./theme.css",
-  oidc: {
-    freshBoard: true,
-    environment: "local",
-    mode: "standalone",
-    issuer: "https://localhost:8443/realms/lantern",
-    clientId: "feedback-board",
-    clientSecretEnv: "BOARD_OIDC_CLIENT_SECRET",
-    approvedSubjects: ["9f1c2f4e-6d0b-4c55-9a53-0c6f0a7b1e01"],
-  },
-});
-```
-
-Give the board its client secret, in a file git ignores, and make `pnpm dev` use the certificate:
+Give the board its client secret, in a file git ignores. Then start it, and have it trust Keycloak's certificate:
 
 ```sh
 echo "BOARD_OIDC_CLIENT_SECRET=local-only-secret" > .dev.vars
-pnpm pkg set scripts.dev="wrangler d1 migrations apply DB --local && NODE_EXTRA_CA_CERTS=local/cert.pem wrangler dev --local-protocol https --https-key-path local/key.pem --https-cert-path local/cert.pem"
-```
-
-## 4. Sign in and post
-
-```sh
-pnpm dev
+NODE_EXTRA_CA_CERTS=local/cert.pem pnpm dev
 ```
 
 Say yes if Wrangler asks to apply the migrations, and wait for `Ready on https://localhost:8787`. Then:
 
-1. Open [https://localhost:8787](https://localhost:8787). Your browser warns you about the certificate, because you made it yourself. Continue past the warning here, and once more for Keycloak. Only do this for `localhost`.
+1. Open [https://localhost:8787](https://localhost:8787). Your browser warns you about the certificate, because it was made on your computer. Continue past the warning here, and once more for Keycloak. Only do this for `localhost`.
 2. Select **Sign in**, and enter `maya` for both the username and the password.
 3. Select **New post**, enter "Dark mode for the reading view" as the title, and select **Post**.
 
