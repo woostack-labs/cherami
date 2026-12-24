@@ -8,6 +8,10 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 - **OpenID Connect sessions end 30 days after sign-in.** They used to renew while the person kept visiting, so someone who lost access could keep the board. Now they sign in at the provider again, and text they were writing comes back afterwards. Sessions from before the upgrade also end 30 days after their sign-in, so older ones end at once; with your own database adapter, that needs `findSession` to return the new optional `createdAt`, or they end when they expire, at most 30 days after the upgrade. Boards with signed handoffs keep their sessions as they are. ([#111](https://github.com/woostack-labs/cherami/issues/111))
 
+### Fixed
+
+- In the account menu, the gap between the circle with the initials and the name is 12px by default, not 24px.
+
 ## [0.10.0] - 2026-12-24
 
 OpenID Connect sign-in now works on Cloudflare boards made by `cherami init`. On 0.9.0 it failed on every one of them, with any provider, and on a board in your own Worker with a compatibility date before 2026-12-22; boards on Node and Vercel weren't affected. Your app's server can also erase one person and everything of theirs from the board, with the new `erasePerson`; see [Erase a person](https://landing.cher-ami.workers.dev/docs/guides/erase-person/). Install it with `pnpm add github:woostack-labs/cherami#v0.10.0`.
