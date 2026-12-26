@@ -281,22 +281,27 @@ export function PostSheet(props: {
           )}
         </label>
         {name === "title" ? (
-          <input
-            {...shared}
-            ref={titleRef}
-            autoComplete="off"
-            enterKeyHint="next"
-            onKeyDown={
-              draft
-                ? (event) => {
-                    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      detailsRef.current?.focus();
+          <div className="ca-title-field">
+            <input
+              {...shared}
+              ref={titleRef}
+              autoComplete="off"
+              enterKeyHint="next"
+              onKeyDown={
+                draft
+                  ? (event) => {
+                      if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        detailsRef.current?.focus();
+                      }
                     }
-                  }
-                : undefined
-            }
-          />
+                  : undefined
+              }
+            />
+            <span className="ca-placeholder-fit" aria-hidden="true">
+              {shared.placeholder}
+            </span>
+          </div>
         ) : (
           <textarea {...shared} ref={detailsRef} rows={compact ? 2 : 4} />
         )}

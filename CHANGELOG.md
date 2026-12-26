@@ -2,6 +2,17 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
+## [Unreleased]
+
+### Fixed
+
+- The header and the New post sheet fit a phone with large text ([#129](https://github.com/woostack-labs/cherami/issues/129)):
+  - Beside a logo, a board name that doesn't fit whole isn't shown. Screen readers still read it. This includes a long name at normal text size.
+  - The circle with the initials grows with the text, and a long board name no longer pushes it off the screen. It's never smaller than its letters need, so `--ca-size-avatar` below 24px no longer makes it smaller at the default text size, and `--ca-font-size-xs` above 13px makes it larger.
+  - The title's placeholder is shown only when it fits whole.
+
+  The name and the placeholder are still cut off in a browser without scroll-driven animations, and in forced colours, such as Windows contrast themes.
+
 ## [0.11.0] - 2026-12-24
 
 A new board with OpenID Connect sign-in no longer needs its config written by hand: `cherami init` writes it, and `cherami check` finds a wrong issuer, or anything else the board would refuse at your provider, before anyone tries to sign in. The [quick start](https://landing.cher-ami.workers.dev/docs/quick-start/) goes from an empty folder to a signed-in post that way. And someone who loses access at your provider can now keep the board for 30 days after their last sign-in at most; before, they kept it for as long as they kept visiting. Install it with `pnpm add github:woostack-labs/cherami#v0.11.0`.
