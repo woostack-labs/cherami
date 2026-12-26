@@ -27,7 +27,7 @@ You need Node 22.18 or later, pnpm 10, Docker running, `openssl`, and ports 8787
 mkdir feedback && cd feedback
 pnpm init
 pnpm pkg set type=module
-pnpm add github:woostack-labs/cherami#v0.11.0
+pnpm add github:woostack-labs/cherami#v0.11.1
 pnpm add -D wrangler
 pnpm exec cherami init --name Lantern --url https://localhost:8787 \
   --oidc-issuer https://localhost:8443/realms/lantern --oidc-client-id feedback-board \

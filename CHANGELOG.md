@@ -2,7 +2,28 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
-## [Unreleased]
+## [0.11.1] - 2026-12-26
+
+The board now fits a phone with large text. In current browsers, the header no longer runs off the screen, headings are no longer cut off, and a placeholder that doesn't fit isn't shown half. Install it with `pnpm add github:woostack-labs/cherami#v0.11.1`.
+
+Boards on 0.11.0 need no config change, and there's no new migration.
+
+At normal text size, a board with a short name and without its own theme or CSS looks the same as before. You may notice a difference if yours has one of these:
+
+- **A long board name.** Beside a logo, a name that doesn't fit whole now gives way to the logo, on a computer too. It used to end in "…", and could push the account off the page. When the link back to your app repeats the name, as `cherami init` writes it, this starts at about 25 characters on a computer and sooner on a phone. Without a logo, the name still ends in "…", a little earlier than before.
+- **`--ca-size-avatar` below 24px.** The circle with the initials no longer gets that small at the default text size.
+- **`--ca-font-size-xs` above 13px.** That circle gets larger with it.
+- **`::before` or `::after` on a heading**, such as `board-title`. It gets a line of its own.
+
+### Upgrade from 0.11.0
+
+1. Install the new tag in the board. In the board's folder, `pnpm exec cherami upgrade` does it; by hand, it's `pnpm add github:woostack-labs/cherami#v0.11.1`. Your app's server can stay on 0.11.0: `cherami/host` hasn't changed.
+2. Deploy the board: `pnpm run deploy` on Cloudflare Workers, or `pnpm exec wrangler deploy` without the script `cherami init` writes. On a Node server, run `pnpm exec cherami build`, then restart it. On Vercel, the build command does the rest.
+3. Check the live board, in its folder: `pnpm exec cherami check <board url>`.
+
+A board on 0.10.0 can come straight to 0.11.1 with the same steps. Read the notes under 0.11.0 first: with OpenID Connect, the upgrade signs some people out. A board on 0.5.0 to 0.9.0 also has migrations to apply before it deploys, so follow the steps under 0.10.0 with the new tag.
+
+To go back, redeploy 0.11.0; the database needs no change.
 
 ### Fixed
 

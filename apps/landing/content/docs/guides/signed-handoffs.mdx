@@ -49,7 +49,7 @@ grep '^CHERAMI_SECRET=' .dev.vars | cut -d= -f2- | pnpm exec wrangler secret put
 In your app, install the same release as the board, then add the route at the top of this page:
 
 ```sh
-pnpm add github:woostack-labs/cherami#v0.11.0
+pnpm add github:woostack-labs/cherami#v0.11.1
 ```
 
 `feedbackSignIn` takes a `Request` and returns a `Promise<Response>`. Return it from a Worker or Vercel route, or in Hono: `app.get("/feedback/sign-in", (c) => feedbackSignIn(c.req.raw))`. On a plain Node server, make a `Request` first.
