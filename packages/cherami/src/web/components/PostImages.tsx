@@ -2,7 +2,15 @@
 // See LICENSE for the additional term under section 7(b).
 import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
 import type { PostImage } from "../api";
 import { useAuth } from "../auth";
 import { onBoard } from "../base";
@@ -13,10 +21,10 @@ import { ChevronLeft, ChevronRight, Close, Expand, More, Trash } from "./icons";
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * The post page's images: one row of previews at one height, each at its own shape and sized
- * from its stored width and height before it loads, scrolling sideways when they don't fit. The
- * side with more fades out; with a pointer on wider screens, ‹ › scroll the row. Each preview
- * opens the enlarged view, and admins get a More (⋯) menu on each to open or remove it.
+ * The post page's images: one row of previews at one height, each at its own shape, no wider
+ * than the row and sized from its stored width and height before it loads, scrolling sideways when
+ * they don't fit. The side with more fades out; with a pointer on wider screens, ‹ › scroll the row.
+ * Each preview opens the enlarged view, and admins get a More (⋯) menu on each to open or remove it.
  */
 export function PostImages(props: {
   images: PostImage[];
@@ -147,8 +155,12 @@ export function PostImages(props: {
       <div data-ca="image-previews" ref={root}>
         <ul className="ca-previews-track" ref={track} aria-label={labels.imagesHeading}>
           {images.map((image, i) => (
-            <li key={image.id} data-image-id={image.id}>
-              <figure data-ca="post-image" style={{ aspectRatio: `${image.width} / ${image.height}` }}>
+            <li
+              key={image.id}
+              data-image-id={image.id}
+              style={{ "--image-shape": `${image.width} / ${image.height}` } as CSSProperties}
+            >
+              <figure data-ca="post-image">
                 <button
                   type="button"
                   className="ca-image-open"

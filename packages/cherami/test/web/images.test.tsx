@@ -321,8 +321,7 @@ describe("the post page's images", () => {
       "Image 2 of 3, enlarge",
       "Image 3 of 3, enlarge",
     ]);
-    const figure = previews[1]!.closest("figure")!;
-    expect(figure.style.aspectRatio).toBe("600 / 1300");
+    expect(previews[1]!.closest("li")!.style.getPropertyValue("--image-shape")).toBe("600 / 1300");
     expect(previews[1]!.querySelector("img")?.getAttribute("width")).toBe("600");
 
     await user().click(previews[0]!);
