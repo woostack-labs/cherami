@@ -27,8 +27,18 @@
     flex-shrink: 1000000;
   }
   /* No specificity: on a phone the back link is at least a target wide. */
-  :where(.ca-bar-actions > [data-ca="back-link"], [data-ca="account"], .ca-back-text, .ca-account-name) {
+  :where(
+    .ca-bar-actions > [data-ca="back-link"],
+    [data-ca="account"],
+    .ca-back-text,
+    .ca-account-name,
+    .ca-brand-text
+  ) {
     min-width: 0;
+  }
+  /* A background a host gives the label doesn't reach the back link when the label isn't shown. */
+  [data-ca="brand"] {
+    overflow-x: clip;
   }
   [data-ca="account-button"] {
     max-width: 100%;
@@ -44,13 +54,15 @@
   }
   /*
     The board's name and label show on their one line, or wrap to a second, which is cut off: not
-    shown, but still read by screen readers. The empty text before them holds the first line.
-    The label wraps unless it fits whole.
+    shown, but still read by screen readers. The empty text before them holds the first line, and the
+    row gap keeps the second out of padding a host adds. The label wraps unless it fits whole.
   */
   :where([data-ca="brand-name"], [data-ca="brand-label"]):has(> .ca-brand-text) {
     display: flex;
     flex-wrap: wrap;
+    row-gap: 9lh;
     align-items: baseline;
+    box-sizing: content-box;
     height: 1lh;
     overflow: hidden;
   }
@@ -64,18 +76,18 @@
       display: none;
     }
   }
-  /* The name ends in an ellipsis. Beside a logo, it wraps unless it fits whole or has room for 5 times
-     its text size, about 8 letters and the ellipsis. Measured in lh, its line height, because em doesn't
+  /* The name ends in an ellipsis. Beside a logo, it wraps unless it fits whole or has room for about 8
+     letters and the ellipsis: 8 zeros, which are wider than most letters. Not in em, which doesn't
      follow an Android web view's text zoom. */
   [data-ca="brand-name"] > .ca-brand-text {
     flex: 1 1 0;
     max-width: max-content;
-    overflow: hidden;
-    line-height: var(--ca-line-height-body);
+    /* Only sideways: letters may reach into padding a host adds. */
+    overflow-x: clip;
     text-overflow: ellipsis;
   }
   [data-ca="brand"]:has([data-ca="logo"]) > [data-ca="brand-name"] > .ca-brand-text {
-    flex-basis: calc(5lh / var(--ca-line-height-body));
+    flex-basis: 8ch;
   }
 
   /*

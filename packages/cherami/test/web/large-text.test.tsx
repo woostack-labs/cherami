@@ -24,6 +24,8 @@ interface Options {
   text: string;
   width?: number;
   backLink?: string;
+  /** CSS a host adds. */
+  style?: string;
   /** Every heading on the page. */
   heading?: string;
   path?: string;
@@ -47,6 +49,13 @@ const CASES = {
     width: 390,
     backLink: `Back to ${longName.name}`,
   },
+  ownStyle: {
+    ...tern,
+    text: "100%",
+    width: 1280,
+    style:
+      ':is([data-ca="brand-name"], [data-ca="brand-label"]) { font-size: 24px; line-height: 1; padding-block: 4px; }',
+  },
   largest: { name: "Harbour", logo: true, text: "320%" },
   severalWords: { ...tern, text: "200%", heading: "Ideas for the harbour log" },
   longWord: { ...tern, text: "200%", heading: `${longWord} log` },
@@ -58,7 +67,10 @@ const CASES = {
 type Case = keyof typeof CASES;
 interface Measured {
   name: "whole" | "cut" | "hidden";
+  nameWidth: number;
   labelShown: boolean;
+  /** Whether the line of the name and of the label is as high as its box allows, so no letter is cut. */
+  linesFit: boolean;
   placeholderShown: boolean;
   searchShown: boolean;
   circle: number;
@@ -88,7 +100,7 @@ const POST = {
 };
 
 /** The page as HTML, with the New post sheet open when it's the board. */
-async function page({ name, logo, text, heading, backLink = "Back to Tern", path = "/" }: Options) {
+async function page({ name, logo, text, heading, backLink = "Back to Tern", style = "", path = "/" }: Options) {
   history.replaceState(null, "", path);
   const config = resolveConfig({
     origin: "https://feedback.example.test",
@@ -109,7 +121,7 @@ async function page({ name, logo, text, heading, backLink = "Back to Tern", path
   const level1 = await screen.findByRole("heading", { level: 1, hidden: true });
   expect(level1.textContent).toBe(heading ?? "Feedback");
   expect(document.querySelector('[data-ca="post"]') !== null).toBe(path === "/posts/1");
-  const html = `<!doctype html><html style="font-size: ${text}"><style>${css}</style>${document.body.innerHTML}</html>`;
+  const html = `<!doctype html><html style="font-size: ${text}"><style>${css}</style><style>${style}</style>${document.body.innerHTML}</html>`;
   cleanup();
   return html;
 }
@@ -152,12 +164,21 @@ function measure() {
       const range = frame.contentDocument!.createRange();
       range.selectNodeContents(find(`${selector} .ca-brand-text`));
       const text = range.getBoundingClientRect();
-      return { shown: box.width > 0 && text.top < box.bottom, whole: text.right <= box.right + 0.5 };
+      const line = find(`${selector} .ca-brand-text`).getBoundingClientRect();
+      return {
+        shown: box.width > 0 && text.top < box.bottom,
+        whole: text.right <= box.right + 0.5,
+        width: box.width,
+        lineFits: line.top >= box.top - 0.5 && line.bottom <= box.bottom + 0.5,
+      };
     };
     const name = textOf('[data-ca="brand-name"]');
+    const label = textOf('[data-ca="brand-label"]');
     results[frame.id] = {
       name: !name.shown ? "hidden" : name.whole ? "whole" : "cut",
-      labelShown: textOf('[data-ca="brand-label"]').shown,
+      nameWidth: name.width,
+      labelShown: label.shown,
+      linesFit: name.lineFits && label.lineFits,
       placeholderShown: shown("#ca-post-title", "::placeholder"),
       searchShown: shown('[data-ca="search-input"]', "::placeholder"),
       headings,
@@ -212,6 +233,8 @@ it.skipIf(!chrome && !process.env.CI)(
       expect(measured.longWide).toMatchObject({ name: "cut", labelShown: false });
       expect(measured.longBackLink.name).toBe("hidden");
       expect(measured.longBackLinkWithoutLogo.name).toBe("cut");
+      expect(measured.longBackLinkWithoutLogo.nameWidth).toBeGreaterThan(48); // a few letters and the ellipsis
+      expect(measured.ownStyle).toMatchObject({ name: "whole", labelShown: true, linesFit: true });
       expect(measured.largest.placeholderShown).toBe(false);
       expect(measured.normal.searchShown).toBe(true);
       expect(measured.largest.searchShown).toBe(false);
