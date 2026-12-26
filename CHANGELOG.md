@@ -7,11 +7,15 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 ### Fixed
 
 - The header and the New post sheet fit a phone with large text ([#129](https://github.com/woostack-labs/cherami/issues/129)):
-  - Beside a logo, a board name that doesn't fit whole isn't shown. Screen readers still read it. This includes a long name at normal text size.
-  - The circle with the initials grows with the text, and a long board name no longer pushes it off the screen. It's never smaller than its letters need, so `--ca-size-avatar` below 24px no longer makes it smaller at the default text size, and `--ca-font-size-xs` above 13px makes it larger.
+  - Beside a logo, a board name that doesn't fit whole ends in "…", as before, while there's room for about 8 of its letters. With less room, only the logo is shown. Without a logo, the name always stays. Screen readers always read it whole.
+  - The label beside the name is shown only when it fits whole too, so it no longer takes room from the name.
+  - The account and the link back to your app stay on the page. If hiding the label and shortening the board's name isn't enough, the link's text ends in "…", and then the signed-in person's name.
+  - The circle with the initials grows with the text. It's never smaller than its letters need, so `--ca-size-avatar` below 24px no longer makes it smaller at the default text size, and `--ca-font-size-xs` above 13px makes it larger.
   - The title's placeholder is shown only when it fits whole.
 
-  The name and the placeholder are still cut off in a browser without scroll-driven animations, and in forced colours, such as Windows contrast themes.
+  The placeholder is still cut off in a browser without scroll-driven animations, and in forced colours, such as Windows contrast themes.
+
+  If your own CSS styles these parts: the board now uses `::before` on `brand-name` and `brand-label`, `white-space: normal` no longer gives a long name a second line, and a `gap` on `brand` adds to the new 8px margins beside the name. A background on `brand-label` can stay when there's too little room for the label itself. Font size, line height and padding work as before. To size the name, set `--ca-font-size-brand`.
 
 - Page headings, a post's title on its own page and the titles of sheets, such as "Suggest an idea", are no longer cut off on a phone with large text ([#131](https://github.com/woostack-labs/cherami/issues/131)). They wrap first. Only when the longest word is wider than the line does the heading get smaller, never below body text, and a word too wide even then breaks. The search field's placeholder is shown only when it fits whole, like the title's. These headings are now grids, so custom CSS that adds `::before` or `::after` to one, such as to `board-title`, gets it on a line of its own.
 

@@ -11,7 +11,7 @@ import { publicConfig, resolveConfig } from "../../src/config/resolve";
 import { App } from "../../src/web/App";
 
 // What fits can't be measured in happy-dom, so the rendered page is laid out by headless Chrome, each
-// case in a 320px wide frame. Skipped where there's no Chrome, except on CI.
+// case in a frame of its own, 320px wide unless it says otherwise. Skipped where there's no Chrome, except on CI.
 const chrome = [
   process.env.CHROME_PATH,
   "/usr/bin/google-chrome",
@@ -22,19 +22,41 @@ interface Options {
   name: string;
   logo: boolean;
   text: string;
+  width?: number;
+  backLink?: string;
+  /** CSS a host adds. */
+  style?: string;
   /** Every heading on the page. */
   heading?: string;
   path?: string;
 }
 const tern = { name: "Tern", logo: true };
+const longName = { name: "Marigold Harbour Field Notebook Club", logo: true };
 const longWord = "Notifications";
 const tooLong = "Lighthousekeepersnotebookarchivesynchronisation";
 const CASES = {
   normal: { name: "Tern", logo: true, text: "100%" },
   short: { name: "Tern", logo: true, text: "200%" },
-  long: { name: "Marigold Harbour Field Notebook", logo: true, text: "200%" },
-  longWithoutLogo: { name: "Marigold Harbour Field Notebook", logo: false, text: "200%" },
-  largest: { name: "Tern", logo: true, text: "320%" },
+  long: { ...longName, text: "200%" },
+  longWithoutLogo: { ...longName, logo: false, text: "200%" },
+  longNormal: { ...longName, text: "100%" },
+  longWide: { ...longName, text: "100%", width: 1280, backLink: `Back to ${longName.name}` },
+  longBackLink: { ...longName, text: "100%", width: 390, backLink: `Back to ${longName.name}` },
+  longBackLinkWithoutLogo: {
+    ...longName,
+    logo: false,
+    text: "100%",
+    width: 390,
+    backLink: `Back to ${longName.name}`,
+  },
+  ownStyle: {
+    ...tern,
+    text: "100%",
+    width: 1280,
+    style:
+      ':is([data-ca="brand-name"], [data-ca="brand-label"]) { font-size: 24px; line-height: 1; padding-block: 4px; }',
+  },
+  largest: { name: "Harbour", logo: true, text: "320%" },
   severalWords: { ...tern, text: "200%", heading: "Ideas for the harbour log" },
   longWord: { ...tern, text: "200%", heading: `${longWord} log` },
   tooLong: { ...tern, text: "200%", heading: tooLong },
@@ -44,12 +66,17 @@ const CASES = {
 } satisfies Record<string, Options>;
 type Case = keyof typeof CASES;
 interface Measured {
-  nameShown: boolean;
+  name: "whole" | "cut" | "hidden";
+  nameWidth: number;
+  labelShown: boolean;
+  /** Whether the line of the name and of the label is as high as its box allows, so no letter is cut. */
+  linesFit: boolean;
   placeholderShown: boolean;
   searchShown: boolean;
   circle: number;
   initials: number;
-  accountEnd: number;
+  /** From the end of the account to the end of the page's content. */
+  accountRoom: number;
   /** The page's heading, then the sheet's: its text size, where its text and its line end, and whether a word is broken. */
   headings: { size: number; end: number; lineEnd: number; broken: boolean }[];
 }
@@ -73,12 +100,13 @@ const POST = {
 };
 
 /** The page as HTML, with the New post sheet open when it's the board. */
-async function page({ name, logo, text, heading, path = "/" }: Options) {
+async function page({ name, logo, text, heading, backLink = "Back to Tern", style = "", path = "/" }: Options) {
   history.replaceState(null, "", path);
   const config = resolveConfig({
     origin: "https://feedback.example.test",
     name,
-    backLink: { label: "Back to Tern", href: "https://example.test/" },
+    label: "Feedback",
+    backLink: { label: backLink, href: "https://example.test/" },
     host: { signInUrl: "https://example.test/sign-in?return_to={returnTo}" },
     ...(heading ? { labels: { boardTitle: heading, newPostTitle: heading, notFoundTitle: heading } } : {}),
   });
@@ -93,7 +121,7 @@ async function page({ name, logo, text, heading, path = "/" }: Options) {
   const level1 = await screen.findByRole("heading", { level: 1, hidden: true });
   expect(level1.textContent).toBe(heading ?? "Feedback");
   expect(document.querySelector('[data-ca="post"]') !== null).toBe(path === "/posts/1");
-  const html = `<!doctype html><html style="font-size: ${text}"><style>${css}</style>${document.body.innerHTML}</html>`;
+  const html = `<!doctype html><html style="font-size: ${text}"><style>${css}</style><style>${style}</style>${document.body.innerHTML}</html>`;
   cleanup();
   return html;
 }
@@ -103,6 +131,9 @@ function measure() {
   const results: Record<string, unknown> = {};
   for (const frame of document.querySelectorAll("iframe")) {
     const find = (selector: string) => frame.contentDocument!.querySelector(selector)!;
+    // The content is 720px wide at most, with 16px beside it.
+    const width = frame.contentDocument!.documentElement.clientWidth;
+    const pageEnd = width - Math.max(16, (width - 720) / 2);
     const headings = [...frame.contentDocument!.querySelectorAll('main h1, [data-ca="sheet"] h2')].map((heading) => {
       let text: Node = heading;
       while (text.lastChild) text = text.lastChild;
@@ -118,7 +149,7 @@ function measure() {
         end: rect(0, text.textContent!.length).right,
         lineEnd: heading.closest('[data-ca="sheet"]')
           ? find('[data-ca="sheet"] .ca-icon-button').getBoundingClientRect().left
-          : 304,
+          : pageEnd,
         broken: rect(0, 1).top !== rect(word - 1, word).top,
       };
     });
@@ -127,14 +158,33 @@ function measure() {
       frame.contentWindow!.getComputedStyle(find(selector), pseudo).webkitTextFillColor !== "rgba(0, 0, 0, 0)";
     const initials = frame.contentDocument!.createRange();
     initials.selectNodeContents(find(".ca-avatar"));
+    // The name and the label wrap out of their box's one line when they aren't shown.
+    const textOf = (selector: string) => {
+      const box = find(selector).getBoundingClientRect();
+      const range = frame.contentDocument!.createRange();
+      range.selectNodeContents(find(`${selector} .ca-brand-text`));
+      const text = range.getBoundingClientRect();
+      const line = find(`${selector} .ca-brand-text`).getBoundingClientRect();
+      return {
+        shown: box.width > 0 && text.top < box.bottom,
+        whole: text.right <= box.right + 0.5,
+        width: box.width,
+        lineFits: line.top >= box.top - 0.5 && line.bottom <= box.bottom + 0.5,
+      };
+    };
+    const name = textOf('[data-ca="brand-name"]');
+    const label = textOf('[data-ca="brand-label"]');
     results[frame.id] = {
-      nameShown: shown('[data-ca="brand-name"]'),
+      name: !name.shown ? "hidden" : name.whole ? "whole" : "cut",
+      nameWidth: name.width,
+      labelShown: label.shown,
+      linesFit: name.lineFits && label.lineFits,
       placeholderShown: shown("#ca-post-title", "::placeholder"),
       searchShown: shown('[data-ca="search-input"]', "::placeholder"),
       headings,
       circle: find(".ca-avatar").getBoundingClientRect().width,
       initials: initials.getBoundingClientRect().width,
-      accountEnd: find('[data-ca="account"]').getBoundingClientRect().right,
+      accountRoom: pageEnd - find('[data-ca="account-button"]').getBoundingClientRect().right,
     };
   }
   document.body.textContent = `RESULTS${JSON.stringify(results)}RESULTS`;
@@ -157,9 +207,9 @@ it.skipIf(!chrome && !process.env.CI)(
       ),
     );
     let frames = "";
-    for (const [id, options] of Object.entries(CASES)) {
+    for (const [id, options] of Object.entries<Options>(CASES)) {
       const srcdoc = (await page(options)).replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-      frames += `<iframe id="${id}" width="320" height="640" srcdoc="${srcdoc}"></iframe>`;
+      frames += `<iframe id="${id}" width="${options.width ?? 320}" height="640" srcdoc="${srcdoc}"></iframe>`;
     }
     const dir = mkdtempSync(join(tmpdir(), "cherami-large-text-"));
     try {
@@ -173,10 +223,18 @@ it.skipIf(!chrome && !process.env.CI)(
       });
       const measured = JSON.parse(dom.split("RESULTS")[1]!) as Record<Case, Measured>;
 
-      expect(measured.normal).toMatchObject({ nameShown: true, placeholderShown: true, circle: 24 });
-      expect(measured.short.nameShown).toBe(true);
-      expect(measured.long.nameShown).toBe(false);
-      expect(measured.longWithoutLogo.nameShown).toBe(true);
+      // Beside a logo, a name that doesn't fit ends in an ellipsis while there's room for about 8 letters.
+      expect(measured.normal).toMatchObject({ name: "whole", placeholderShown: true, circle: 24 });
+      expect(measured.short.name).toBe("whole");
+      expect(measured.long.name).toBe("hidden");
+      expect(measured.largest.name).toBe("hidden");
+      expect(measured.longWithoutLogo.name).toBe("cut");
+      expect(measured.longNormal.name).toBe("cut");
+      expect(measured.longWide).toMatchObject({ name: "cut", labelShown: false });
+      expect(measured.longBackLink.name).toBe("hidden");
+      expect(measured.longBackLinkWithoutLogo.name).toBe("cut");
+      expect(measured.longBackLinkWithoutLogo.nameWidth).toBeGreaterThan(48); // a few letters and the ellipsis
+      expect(measured.ownStyle).toMatchObject({ name: "whole", labelShown: true, linesFit: true });
       expect(measured.largest.placeholderShown).toBe(false);
       expect(measured.normal.searchShown).toBe(true);
       expect(measured.largest.searchShown).toBe(false);
@@ -203,9 +261,9 @@ it.skipIf(!chrome && !process.env.CI)(
       for (const { headings } of Object.values(measured)) {
         for (const { end, lineEnd } of headings) expect(end).toBeLessThanOrEqual(lineEnd);
       }
-      for (const { circle, initials, accountEnd } of Object.values(measured)) {
+      for (const { circle, initials, accountRoom } of Object.values(measured)) {
         expect(initials).toBeLessThan(circle);
-        expect(accountEnd).toBeLessThanOrEqual(320);
+        expect(accountRoom).toBeGreaterThan(-0.5);
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
