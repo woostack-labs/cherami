@@ -287,7 +287,7 @@
     --ca-image-surface: var(--ca-color-surface-muted);
     /* Edge around post images and previews. */
     --ca-image-border: var(--ca-color-border);
-    /* Height of each image in the post page's preview row on phones; widths follow each image's shape. */
+    /* Height of each image in the post page's preview row on phones; widths follow each image's shape, and one too wide for the row is lower. */
     --ca-image-preview-height: calc(var(--ca-size-target) * 4);
     /* Height of each image in the preview row on wider screens. */
     --ca-image-preview-height-wide: calc(var(--ca-size-target) * 5);
