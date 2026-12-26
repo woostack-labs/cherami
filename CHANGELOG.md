@@ -4,16 +4,9 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 ## [0.11.1] - 2026-12-26
 
-The board now fits a phone with large text. In current browsers, the header no longer runs off the screen, headings are no longer cut off, and a placeholder that doesn't fit isn't shown half. Install it with `pnpm add github:woostack-labs/cherami#v0.11.1`.
+The board now fits a phone with large text: the header stays on the screen, and headings are no longer cut off. And the gap between a post's pictures is the same small one whatever their shapes, where Safari 27 left a wide space after a picture. Install it with `pnpm add github:woostack-labs/cherami#v0.11.1`.
 
 Boards on 0.11.0 need no config change, and there's no new migration.
-
-At normal text size, a board with a short name and without its own theme or CSS looks the same as before. You may notice a difference if yours has one of these:
-
-- **A long board name.** Beside a logo, a name that doesn't fit whole now gives way to the logo, on a computer too. It used to end in "…", and could push the account off the page. When the link back to your app repeats the name, as `cherami init` writes it, this starts at about 25 characters on a computer and sooner on a phone. Without a logo, the name still ends in "…", a little earlier than before.
-- **`--ca-size-avatar` below 24px.** The circle with the initials no longer gets that small at the default text size.
-- **`--ca-font-size-xs` above 13px.** That circle gets larger with it.
-- **`::before` or `::after` on a heading**, such as `board-title`. It gets a line of its own.
 
 ### Upgrade from 0.11.0
 
@@ -25,22 +18,25 @@ A board on 0.10.0 can come straight to 0.11.1 with the same steps. Read the note
 
 To go back, redeploy 0.11.0; the database needs no change.
 
+#### If your board has its own theme or CSS
+
+These may look different, at normal text size too:
+
+- **The circle with the initials** is never smaller than its letters need. `--ca-size-avatar` below 24px no longer makes it smaller at the default text size, and `--ca-font-size-xs` above 13px makes it larger.
+- **`brand`, `brand-name` and `brand-label`, in the header.** The board now uses `::before` on the name and the label, and `white-space: normal` no longer gives a long name a second line. A `gap` on `brand` adds to the new 8px margins beside the name. A background on the label can stay when there's too little room for the label itself. Font size, line height and padding work as before. To size the name, set `--ca-font-size-brand`.
+- **Headings**, such as `board-title`, are now grids, so a `::before` or `::after` you add gets a line of its own.
+- **`post-image`.** If you set its width or height, including a minimum or maximum, the picture's place in the row no longer follows it, so the gaps go wrong. Replace a height with `--ca-image-preview-height` and `--ca-image-preview-height-wide`, and remove a width.
+
 ### Fixed
 
 - The header and the New post sheet fit a phone with large text ([#129](https://github.com/woostack-labs/cherami/issues/129)):
-  - Beside a logo, a board name that doesn't fit whole ends in "…", as before, while there's room for about 8 of its letters. With less room, only the logo is shown. Without a logo, the name always stays. Screen readers always read it whole.
-  - The label beside the name is shown only when it fits whole too, so it no longer takes room from the name.
+  - A board name too long for the header, at any text size, ends in "…" as before. Beside a logo, it does so while there's room for about 8 of its letters; with less, only the logo is shown. Without a logo, the name always stays. Screen readers always read it whole.
+  - The label beside the name is shown only when both fit whole, so it no longer takes room from the name.
   - The account and the link back to your app stay on the page. If hiding the label and shortening the board's name isn't enough, the link's text ends in "…", and then the signed-in person's name.
-  - The circle with the initials grows with the text. It's never smaller than its letters need, so `--ca-size-avatar` below 24px no longer makes it smaller at the default text size, and `--ca-font-size-xs` above 13px makes it larger.
-  - The title's placeholder is shown only when it fits whole.
-
-  The placeholder is still cut off in a browser without scroll-driven animations, and in forced colours, such as Windows contrast themes.
-
-  If your own CSS styles these parts: the board now uses `::before` on `brand-name` and `brand-label`, `white-space: normal` no longer gives a long name a second line, and a `gap` on `brand` adds to the new 8px margins beside the name. A background on `brand-label` can stay when there's too little room for the label itself. Font size, line height and padding work as before. To size the name, set `--ca-font-size-brand`.
-
-- Page headings, a post's title on its own page and the titles of sheets, such as "Suggest an idea", are no longer cut off on a phone with large text ([#131](https://github.com/woostack-labs/cherami/issues/131)). They wrap first. Only when the longest word is wider than the line does the heading get smaller, never below body text, and a word too wide even then breaks. The search field's placeholder is shown only when it fits whole, like the title's. These headings are now grids, so custom CSS that adds `::before` or `::after` to one, such as to `board-title`, gets it on a line of its own.
-
-- The gap between a post's pictures is the same small one for any mix of shapes ([#135](https://github.com/woostack-labs/cherami/issues/135)). Safari 27 left a wide space after each picture. A picture too wide for the row now fits its width, at its own shape, so it's lower than the others. If your own CSS sets a width or height on `post-image`, including a minimum or maximum, the picture's place in the row no longer follows it, so the gaps go wrong. Replace a height with `--ca-image-preview-height` and `--ca-image-preview-height-wide`, and remove a width.
+  - The circle with the initials grows with the text.
+  - The title's placeholder is shown only when it fits whole, and so is the search field's. Both are still cut off in a browser without scroll-driven animations, and in forced colours, such as Windows contrast themes.
+- Page headings, a post's title on its own page and the titles of sheets, such as "Suggest an idea", are no longer cut off ([#131](https://github.com/woostack-labs/cherami/issues/131)). They wrap first. Only when the longest word is wider than the line does the heading get smaller, never below body text, and a word too wide even then breaks. Browsers older than Chrome 119, Firefox 128 or Safari 16.4 show headings as before.
+- The gap between a post's pictures is the same small one for any mix of shapes ([#135](https://github.com/woostack-labs/cherami/issues/135)). A picture too wide for the row now fits its width, at its own shape, so it's lower than the others.
 
 ## [0.11.0] - 2026-12-24
 
