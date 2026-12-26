@@ -108,13 +108,13 @@
     padding: 0 var(--ca-space-4);
   }
   /* A one-row grid: name and label share a baseline, the logo centres on the row, and the row
-     centres in the target height. Auto tracks let the name shrink to its ellipsis. */
+     centres in the target height. The name gets its room before the label. fit.css says what shows
+     when that isn't enough. */
   [data-ca="brand"] {
     display: inline-grid;
-    grid-auto-flow: column;
+    grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr);
     align-content: center;
     align-items: baseline;
-    gap: var(--ca-space-2);
     min-width: var(--ca-size-logo);
     min-height: var(--ca-size-target);
     color: var(--ca-color-text);
@@ -129,6 +129,10 @@
   [data-ca="brand"] > picture > source {
     display: none;
   }
+  /* Not a gap, which would keep its place beside a label that isn't shown. */
+  [data-ca="brand"] > * + * {
+    margin-inline-start: var(--ca-space-2);
+  }
   [data-ca="logo"] {
     display: block;
     width: var(--ca-size-logo);
@@ -137,6 +141,7 @@
   }
   /* At least the logo's height, so the logo, centred on the row, stays centred on the name. */
   [data-ca="brand-name"] {
+    grid-column: 2;
     overflow: hidden;
     line-height: max(calc(var(--ca-line-height-body) * var(--ca-font-size-brand)), var(--ca-size-logo));
     font-family: var(--ca-font-brand);
@@ -147,29 +152,11 @@
     white-space: nowrap;
   }
   [data-ca="brand-label"] {
+    grid-column: 3;
     color: var(--ca-color-text-muted);
     font-size: var(--ca-font-size-sm);
     font-weight: var(--ca-font-weight-regular);
     white-space: nowrap;
-  }
-  /* Beside a logo, a name that doesn't fit whole gives way with its label; both stay in the page for
-     screen readers. A scroll timeline runs only while its box overflows, so the animation, which
-     never moves, applies only then. Without scroll timelines the name ends in its ellipsis. */
-  [data-ca="brand"]:has([data-ca="logo"]) {
-    timeline-scope: --ca-brand-overflow;
-  }
-  [data-ca="brand"]:has([data-ca="logo"]) > [data-ca="brand-name"] {
-    scroll-timeline: --ca-brand-overflow inline;
-  }
-  [data-ca="brand"]:has([data-ca="logo"]) > :is([data-ca="brand-name"], [data-ca="brand-label"]) {
-    animation: ca-clear-text linear;
-    animation-timeline: --ca-brand-overflow;
-  }
-  @keyframes ca-clear-text {
-    from,
-    to {
-      -webkit-text-fill-color: transparent;
-    }
   }
   [data-ca="back-link"],
   [data-ca="post-back"] {
