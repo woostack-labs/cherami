@@ -7,6 +7,7 @@ import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { fill, formatDate, votesWord } from "../format";
 import { Comments } from "./Comments";
+import { HeadingText } from "./HeadingText";
 import { ChevronLeft, Eye } from "./icons";
 import { Link } from "./Link";
 import { ModerationRecord, PostMenu, useImageRemoval, useModerate } from "./Moderation";
@@ -184,7 +185,9 @@ export function PostPage({
           <div className="ca-post-main">
             <div className="ca-post-headline">
               <StatusBadge status={post.status} />
-              <h1 tabIndex={-1}>{post.title}</h1>
+              <h1 tabIndex={-1}>
+                <HeadingText>{post.title}</HeadingText>
+              </h1>
               <div data-ca="post-meta">
                 <span className="ca-post-votes-inline">
                   <VoteButton post={post} size="pill" />
@@ -242,7 +245,9 @@ export function NotFound({ backHref, navigate }: { backHref: string; navigate: (
   return (
     <div className="ca-page">
       <div data-ca="not-found">
-        <h1 tabIndex={-1}>{labels.notFoundTitle}</h1>
+        <h1 tabIndex={-1}>
+          <HeadingText>{labels.notFoundTitle}</HeadingText>
+        </h1>
         <p>{labels.notFoundBody}</p>
         <p>
           <Link href={backHref} navigate={navigate}>

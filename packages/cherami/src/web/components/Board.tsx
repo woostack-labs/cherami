@@ -11,6 +11,7 @@ import { useConfig } from "../config-context";
 import { durationMs, fill, formatDate } from "../format";
 import { boardHref, postHref, type Filter } from "../router";
 import { useFlip } from "../use-flip";
+import { HeadingText } from "./HeadingText";
 import { Check, ChevronDown, CommentIcon, ImageIcon, Plus } from "./icons";
 import { Link } from "./Link";
 import { HiddenBadge, PostMenu, useModerate } from "./Moderation";
@@ -314,7 +315,7 @@ export function Board({ sort, status: requested, q, navigate, announce }: BoardP
     <div className="ca-board-head">
       <div className="ca-board-head-row">
         <h1 data-ca="board-title" tabIndex={-1}>
-          {labels.boardTitle}
+          <HeadingText>{labels.boardTitle}</HeadingText>
         </h1>
         {auth.available ? (
           <button

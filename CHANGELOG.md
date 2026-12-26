@@ -13,6 +13,8 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
   The name and the placeholder are still cut off in a browser without scroll-driven animations, and in forced colours, such as Windows contrast themes.
 
+- Page headings, a post's title on its own page and the titles of sheets, such as "Suggest an idea", are no longer cut off on a phone with large text ([#131](https://github.com/woostack-labs/cherami/issues/131)). They wrap first. Only when the longest word is wider than the line does the heading get smaller, never below body text, and a word too wide even then breaks. The search field's placeholder is shown only when it fits whole, like the title's.
+
 ## [0.11.0] - 2026-12-24
 
 A new board with OpenID Connect sign-in no longer needs its config written by hand: `cherami init` writes it, and `cherami check` finds a wrong issuer, or anything else the board would refuse at your provider, before anyone tries to sign in. The [quick start](https://landing.cher-ami.workers.dev/docs/quick-start/) goes from an empty folder to a signed-in post that way. And someone who loses access at your provider can now keep the board for 30 days after their last sign-in at most; before, they kept it for as long as they kept visiting. Install it with `pnpm add github:woostack-labs/cherami#v0.11.0`.
