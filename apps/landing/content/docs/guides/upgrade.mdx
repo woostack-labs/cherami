@@ -35,7 +35,7 @@ Then deploy, and **leave the database migrated**. An older version runs on a new
 
 A board that uses OpenID Connect must stay on v0.9.0 or later. Older versions ignore that setting, so nobody could sign in and anyone could read the posts.
 
-**From v0.11.0 to v0.10.0, on a board that uses OpenID Connect,** run `DELETE FROM sessions` on the board's database before you deploy. It signs everyone out. Without it, v0.10.0 accepts sessions from sign-ins more than 30 days ago again until they expire, and renews them while people visit, so someone who lost access at your provider can be back on the board without signing in. On Cloudflare:
+**From v0.11.0 or later to v0.10.0, on a board that uses OpenID Connect,** run `DELETE FROM sessions` on the board's database before you deploy. It signs everyone out. Without it, v0.10.0 accepts sessions from sign-ins more than 30 days ago again until they expire, and renews them while people visit, so someone who lost access at your provider can be back on the board without signing in. On Cloudflare:
 
 ```sh
 pnpm exec wrangler d1 execute DB --remote --command "DELETE FROM sessions"

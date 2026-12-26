@@ -23,7 +23,7 @@ You need Node 22.18 or later, pnpm 10, and a disk that survives restarts if you 
 mkdir feedback && cd feedback
 pnpm init
 pnpm pkg set type=module scripts.build="cherami build" scripts.migrate="cherami migrate" scripts.start="node server.ts"
-pnpm add github:woostack-labs/cherami#v0.11.0 @libsql/client
+pnpm add github:woostack-labs/cherami#v0.11.1 @libsql/client
 ```
 
 For Postgres, install `pg` instead of `@libsql/client`.
