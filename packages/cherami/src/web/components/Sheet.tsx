@@ -3,6 +3,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import type { ReactNode, RefObject } from "react";
 import { useConfig } from "../config-context";
+import { HeadingText } from "./HeadingText";
 import { Close } from "./icons";
 
 /** A dialog on wide screens and a bottom sheet on phones (the layout is CSS). */
@@ -39,7 +40,7 @@ export function Sheet(props: {
         >
           <div className="ca-sheet-head">
             <Dialog.Title {...(props.titleRef ? { ref: props.titleRef, tabIndex: -1 } : {})}>
-              {props.title}
+              <HeadingText>{props.title}</HeadingText>
             </Dialog.Title>
             {props.closeLabel ? (
               <Dialog.Close className="ca-button" data-kind="quiet" disabled={props.closeDisabled ?? false}>

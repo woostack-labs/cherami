@@ -441,25 +441,6 @@
   .ca-field textarea::placeholder {
     color: var(--ca-color-text-muted);
   }
-  /* The title's placeholder isn't shown while it doesn't fit whole. .ca-placeholder-fit is an unseen
-     copy as wide as the field's text; its scroll timeline runs only while the copy overflows (see
-     brand-name in board.css). */
-  .ca-title-field {
-    display: grid;
-    timeline-scope: --ca-placeholder-overflow;
-  }
-  .ca-placeholder-fit {
-    height: 0;
-    margin-inline: calc(var(--ca-space-3) + var(--ca-border-width));
-    overflow: hidden;
-    white-space: nowrap;
-    visibility: hidden;
-    scroll-timeline: --ca-placeholder-overflow inline;
-  }
-  .ca-title-field input:placeholder-shown {
-    animation: ca-clear-text linear;
-    animation-timeline: --ca-placeholder-overflow;
-  }
   .ca-field input:focus-visible,
   .ca-field textarea:focus-visible {
     outline-offset: 0;

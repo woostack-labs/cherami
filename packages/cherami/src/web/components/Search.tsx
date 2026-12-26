@@ -78,19 +78,24 @@ export function SearchField({
         <span className="ca-search-icon">
           <SearchIcon />
         </span>
-        <input
-          id={id}
-          ref={inputRef}
-          type="search"
-          data-ca="search-input"
-          value={text}
-          placeholder={labels.searchPlaceholder}
-          maxLength={SEARCH_MAX}
-          enterKeyHint="search"
-          autoComplete="off"
-          onChange={(event) => change(event.target.value)}
-          onKeyDown={onKeyDown}
-        />
+        <div className="ca-placeholder-field">
+          <input
+            id={id}
+            ref={inputRef}
+            type="search"
+            data-ca="search-input"
+            value={text}
+            placeholder={labels.searchPlaceholder}
+            maxLength={SEARCH_MAX}
+            enterKeyHint="search"
+            autoComplete="off"
+            onChange={(event) => change(event.target.value)}
+            onKeyDown={onKeyDown}
+          />
+          <span className="ca-placeholder-fit" aria-hidden="true">
+            {labels.searchPlaceholder}
+          </span>
+        </div>
         {text !== "" ? (
           <button type="button" data-ca="search-clear" aria-label={labels.clearSearch} onClick={clear}>
             <Close />

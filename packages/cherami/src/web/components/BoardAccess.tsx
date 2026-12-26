@@ -4,6 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import type { OidcNotice } from "../oidc-notice";
+import { HeadingText } from "./HeadingText";
 
 export function BoardAccess({ children, notice }: { children: ReactNode; notice?: OidcNotice | undefined }) {
   const { signIn, name, label, labels } = useConfig();
@@ -34,7 +35,7 @@ export function BoardAccess({ children, notice }: { children: ReactNode; notice?
   return (
     <section className="ca-page" data-ca="board-access" aria-labelledby="board-access-heading">
       <h1 id="board-access-heading" data-ca="board-title" tabIndex={-1} ref={heading}>
-        {title}
+        <HeadingText>{title!}</HeadingText>
       </h1>
       <p data-ca="board-intro">{lead}</p>
       {hint ? <p data-ca="board-intro">{hint}</p> : null}

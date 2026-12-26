@@ -281,7 +281,7 @@ export function PostSheet(props: {
           )}
         </label>
         {name === "title" ? (
-          <div className="ca-title-field">
+          <div className="ca-placeholder-field">
             <input
               {...shared}
               ref={titleRef}

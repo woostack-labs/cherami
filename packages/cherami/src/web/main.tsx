@@ -3,6 +3,7 @@
 import "../theme/contract.css";
 import "./styles/board.css";
 import "./styles/sign-in.css";
+import "./styles/fit.css";
 import "./styles/moderation.css";
 import "./styles/images.css";
 import "./styles/comments.css";
