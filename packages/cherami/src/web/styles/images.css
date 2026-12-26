@@ -213,10 +213,12 @@
     scrollbar-color: var(--ca-color-border-strong) transparent;
   }
   /* The width is worked out here, not left to the contents: Safari 27 would then go by the loaded file's
-     own width, which leaves a wide space after the picture. */
+     own width, which leaves a wide space after the picture. The least height leaves room
+     for the admin's More (⋯) on a flat picture, as the row clips what goes past it. */
   .ca-previews-track > li {
     flex: none;
     width: min(100%, var(--ca-image-preview-height) * var(--image-shape));
+    min-height: calc(var(--ca-space-2) + var(--ca-size-control));
     scroll-snap-align: start;
   }
   @media (min-width: 40em) {

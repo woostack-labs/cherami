@@ -19,7 +19,7 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 - Page headings, a post's title on its own page and the titles of sheets, such as "Suggest an idea", are no longer cut off on a phone with large text ([#131](https://github.com/woostack-labs/cherami/issues/131)). They wrap first. Only when the longest word is wider than the line does the heading get smaller, never below body text, and a word too wide even then breaks. The search field's placeholder is shown only when it fits whole, like the title's. These headings are now grids, so custom CSS that adds `::before` or `::after` to one, such as to `board-title`, gets it on a line of its own.
 
-- The gap between a post's pictures is the same small one for any mix of shapes ([#135](https://github.com/woostack-labs/cherami/issues/135)). Safari 27 left a wide space after each picture. A picture too wide for the row now fits its width, at its own shape, so it's lower than the others. If your own CSS sets a height on `post-image`, set `--ca-image-preview-height` and `--ca-image-preview-height-wide` instead.
+- The gap between a post's pictures is the same small one for any mix of shapes ([#135](https://github.com/woostack-labs/cherami/issues/135)). Safari 27 left a wide space after each picture. A picture too wide for the row now fits its width, at its own shape, so it's lower than the others. If your own CSS sets a width or height on `post-image`, including a minimum or maximum, the picture's place in the row no longer follows it, so the gaps go wrong. Replace a height with `--ca-image-preview-height` and `--ca-image-preview-height-wide`, and remove a width.
 
 ## [0.11.0] - 2026-12-24
 
