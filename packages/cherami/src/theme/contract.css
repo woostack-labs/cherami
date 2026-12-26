@@ -251,7 +251,7 @@
     --ca-field-surface: var(--ca-color-surface);
     /* Edge of the title and details fields. */
     --ca-field-border: var(--ca-control-border);
-    /* Size of the signed-in indicator's initials. */
+    /* Size of the circle with the signed-in person's initials. It grows with larger text. */
     --ca-size-avatar: 24px;
     /* Fill behind the initials. */
     --ca-avatar-surface: var(--ca-color-surface-muted);

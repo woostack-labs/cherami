@@ -115,7 +115,7 @@
     align-content: center;
     align-items: baseline;
     gap: var(--ca-space-2);
-    min-width: 0;
+    min-width: var(--ca-size-logo);
     min-height: var(--ca-size-target);
     color: var(--ca-color-text);
     text-decoration: none;
@@ -151,6 +151,25 @@
     font-size: var(--ca-font-size-sm);
     font-weight: var(--ca-font-weight-regular);
     white-space: nowrap;
+  }
+  /* Beside a logo, a name that doesn't fit whole gives way with its label; both stay in the page for
+     screen readers. A scroll timeline runs only while its box overflows, so the animation, which
+     never moves, applies only then. Without scroll timelines the name ends in its ellipsis. */
+  [data-ca="brand"]:has([data-ca="logo"]) {
+    timeline-scope: --ca-brand-overflow;
+  }
+  [data-ca="brand"]:has([data-ca="logo"]) > [data-ca="brand-name"] {
+    scroll-timeline: --ca-brand-overflow inline;
+  }
+  [data-ca="brand"]:has([data-ca="logo"]) > :is([data-ca="brand-name"], [data-ca="brand-label"]) {
+    animation: ca-clear-text linear;
+    animation-timeline: --ca-brand-overflow;
+  }
+  @keyframes ca-clear-text {
+    from,
+    to {
+      -webkit-text-fill-color: transparent;
+    }
   }
   [data-ca="back-link"],
   [data-ca="post-back"] {
