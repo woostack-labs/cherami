@@ -8,10 +8,10 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 - The header and the New post sheet fit a phone with large text ([#129](https://github.com/woostack-labs/cherami/issues/129)):
   - Beside a logo, a board name that doesn't fit whole isn't shown. Screen readers still read it. This includes a long name at normal text size.
-  - The circle with the initials grows with the text, and a long board name no longer pushes it off the screen.
+  - The circle with the initials grows with the text, and a long board name no longer pushes it off the screen. It's never smaller than its letters need, so `--ca-size-avatar` below 24px no longer makes it smaller at the default text size, and `--ca-font-size-xs` above 13px makes it larger.
   - The title's placeholder is shown only when it fits whole.
 
-  A browser without scroll-driven animations still cuts off the name and the placeholder.
+  The name and the placeholder are still cut off in a browser without scroll-driven animations, and in forced colours, such as Windows contrast themes.
 
 ## [0.11.0] - 2026-12-24
 
