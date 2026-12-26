@@ -27,7 +27,6 @@ interface Options {
   path?: string;
 }
 const tern = { name: "Tern", logo: true };
-// Fits at body size, but not at heading size, in the narrow and wide fonts a machine may have.
 const longWord = "Notifications";
 const tooLong = "Lighthousekeepersnotebookarchivesynchronisation";
 const CASES = {
@@ -40,7 +39,7 @@ const CASES = {
   longWord: { ...tern, text: "200%", heading: `${longWord} log` },
   tooLong: { ...tern, text: "200%", heading: tooLong },
   tooLongLargest: { ...tern, text: "320%", heading: tooLong },
-  longWordPost: { ...tern, text: "200%", heading: longWord, path: "/p/1" },
+  longWordPost: { ...tern, text: "200%", heading: longWord, path: "/posts/1" },
   longWordMissing: { ...tern, text: "200%", heading: longWord, path: "/nowhere" },
 } satisfies Record<string, Options>;
 type Case = keyof typeof CASES;
@@ -57,7 +56,9 @@ interface Measured {
 
 const css = ["theme/contract.css", "web/styles/board.css", "web/styles/sign-in.css", "web/styles/fit.css"]
   .map((file) => readFileSync(join(import.meta.dirname, "../../src", file), "utf8"))
-  .join("\n");
+  .join("\n")
+  // Letters equally wide on every machine, so that the long word is too wide for the line only at full size.
+  .concat(":root { --ca-font-heading: monospace, monospace; }");
 
 const POST = {
   id: 1,
@@ -91,6 +92,7 @@ async function page({ name, logo, text, heading, path = "/" }: Options) {
   // A screen reader reads each heading once and whole.
   const level1 = await screen.findByRole("heading", { level: 1, hidden: true });
   expect(level1.textContent).toBe(heading ?? "Feedback");
+  expect(document.querySelector('[data-ca="post"]') !== null).toBe(path === "/posts/1");
   const html = `<!doctype html><html style="font-size: ${text}"><style>${css}</style>${document.body.innerHTML}</html>`;
   cleanup();
   return html;
@@ -179,15 +181,19 @@ it.skipIf(!chrome && !process.env.CI)(
       expect(measured.normal.searchShown).toBe(true);
       expect(measured.largest.searchShown).toBe(false);
 
-      // A heading wraps at full size, 28px at normal text and 18px in the sheet. Only a word wider than
+      // A heading wraps at full size, at normal text 28px, 22px for a post and 18px in the sheet. Only a word wider than
       // the line makes it smaller, down to body text, 16px; only a word too wide even then is broken.
       expect(measured.severalWords.headings).toMatchObject([
         { size: 56, broken: false },
         { size: 36, broken: false },
       ]);
-      for (const { headings } of [measured.longWord, measured.longWordPost, measured.longWordMissing]) {
+      for (const [{ headings }, full] of [
+        [measured.longWord, 56],
+        [measured.longWordMissing, 56],
+        [measured.longWordPost, 44],
+      ] as const) {
         expect(headings[0]!.size).toBeGreaterThan(32);
-        expect(headings[0]!.size).toBeLessThan(56);
+        expect(headings[0]!.size).toBeLessThan(full);
         expect(headings[0]!.broken).toBe(false);
       }
       expect(measured.tooLong.headings).toMatchObject([

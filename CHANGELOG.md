@@ -13,7 +13,7 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
   The name and the placeholder are still cut off in a browser without scroll-driven animations, and in forced colours, such as Windows contrast themes.
 
-- Page headings, a post's title on its own page and the titles of sheets, such as "Suggest an idea", are no longer cut off on a phone with large text ([#131](https://github.com/woostack-labs/cherami/issues/131)). They wrap first. Only when the longest word is wider than the line does the heading get smaller, never below body text, and a word too wide even then breaks. The search field's placeholder is shown only when it fits whole, like the title's.
+- Page headings, a post's title on its own page and the titles of sheets, such as "Suggest an idea", are no longer cut off on a phone with large text ([#131](https://github.com/woostack-labs/cherami/issues/131)). They wrap first. Only when the longest word is wider than the line does the heading get smaller, never below body text, and a word too wide even then breaks. The search field's placeholder is shown only when it fits whole, like the title's. These headings are now grids, so custom CSS that adds `::before` or `::after` to one, such as to `board-title`, gets it on a line of its own.
 
 ## [0.11.0] - 2026-12-24
 

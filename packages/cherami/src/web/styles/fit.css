@@ -24,45 +24,53 @@
     wider. Both are measured, so this follows any change in text size or width, also the text zoom of
     an Android web view, which em and rem don't follow.
   */
-  :has(> * > .ca-heading) {
-    container-type: inline-size;
-  }
-  :has(> .ca-heading) {
-    --heading-line: 100cqi;
-    display: grid;
-    grid-template-columns: minmax(min-content, 1fr);
-    /* A column wider than the line sticks out at the start, where nothing can scroll to it. */
-    justify-content: end;
-    max-width: var(--heading-line);
-  }
-  .ca-heading-copy {
-    height: 0;
-    overflow: hidden;
-    overflow-wrap: normal;
-    visibility: hidden;
-  }
-  .ca-heading-copy::before {
-    content: attr(data-text);
-  }
-  .ca-heading {
-    container-type: inline-size;
-  }
-  .ca-heading > span {
-    display: block;
-    max-width: var(--heading-line);
-    margin-inline-start: auto;
-    /* The line's share of the word's width, 1 when the word fits. tan(atan2()) divides two lengths. */
-    --heading-word: 100cqi;
-    --heading-fit: tan(atan2(var(--heading-line), var(--heading-word)));
-    /* Less 6% once the word doesn't fit: system fonts set small letters up to 6% wider for their size. */
-    font-size: min(
-      100%,
-      max(var(--ca-font-size-md), 100% * var(--heading-fit) * (1 - clamp(0, (1 - var(--heading-fit)) * 99, 0.06)))
-    );
-  }
-  /* The close button stays beside a sheet's title. */
-  [data-ca="sheet"]:not([data-app-details]) :has(> .ca-heading) {
-    --heading-line: calc(100cqi - var(--ca-space-4) - var(--ca-size-target) + var(--ca-space-3));
+  /* Relative colours stand in for @property, which can't be asked for: a browser with them has both.
+     Without it these rules would move headings that fit. */
+  @supports (color: rgb(from red r g b)) {
+    :has(> * > .ca-heading) {
+      container-type: inline-size;
+    }
+    :has(> .ca-heading) {
+      --heading-line: 100cqi;
+      display: grid;
+      grid-template-columns: minmax(min-content, 1fr);
+      /* A column wider than the line sticks out at the start, where nothing can scroll to it. */
+      justify-content: end;
+      max-width: var(--heading-line);
+    }
+    .ca-heading-copy {
+      height: 0;
+      overflow: hidden;
+      overflow-wrap: normal;
+      visibility: hidden;
+    }
+    .ca-heading-copy::before {
+      content: attr(data-text);
+    }
+    .ca-heading {
+      container-type: inline-size;
+    }
+    .ca-heading > span {
+      display: block;
+      max-width: var(--heading-line);
+      margin-inline-start: auto;
+      /* The line's share of the word's width, 1 when the word fits. tan(atan2()) divides two lengths. */
+      --heading-word: 100cqi;
+      --heading-fit: tan(atan2(var(--heading-line), var(--heading-word)));
+      /* Less 6% once the word doesn't fit: system fonts set small letters up to 6% wider for their size. */
+      font-size: min(
+        100%,
+        max(var(--ca-font-size-md), 100% * var(--heading-fit) * (1 - clamp(0, (1 - var(--heading-fit)) * 99, 0.06)))
+      );
+    }
+    /* The close button stays beside a sheet's title. */
+    [data-ca="sheet"]:not([data-app-details]) :has(> .ca-heading) {
+      --heading-line: calc(100cqi - var(--ca-space-4) - var(--ca-size-target) + var(--ca-space-3));
+    }
+    /* Spacing set in em is worked out where it's set: again here, so that it shrinks with the text. */
+    :is([data-ca="board-title"], [data-ca="not-found"] h1) > .ca-heading > span {
+      letter-spacing: var(--ca-letter-spacing-heading);
+    }
   }
 
   /* A placeholder isn't shown while it doesn't fit whole. .ca-placeholder-fit is an unseen copy as wide
