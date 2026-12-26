@@ -27,7 +27,8 @@ interface Options {
   path?: string;
 }
 const tern = { name: "Tern", logo: true };
-const longWord = "Synchronisation";
+// Fits at body size, but not at heading size, in the narrow and wide fonts a machine may have.
+const longWord = "Notifications";
 const tooLong = "Lighthousekeepersnotebookarchivesynchronisation";
 const CASES = {
   normal: { name: "Tern", logo: true, text: "100%" },
