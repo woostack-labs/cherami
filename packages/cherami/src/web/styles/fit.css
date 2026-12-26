@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* See LICENSE for the additional term under section 7(b). */
-/* Text that fits a narrow phone with large text: headings and one-line placeholders. */
+/* Text that fits a narrow phone with large text: the header, headings and one-line placeholders. */
 
 /* The width a heading's lines may take, and the width of its longest word or, when that's wider, its
    line. Measured here, so not part of the theme contract (--ca-*). Registered as lengths, because an
@@ -17,6 +17,79 @@
 }
 
 @layer cherami.components {
+  /*
+    The header. When it's too narrow, the board's label gives way first, then its name, then the back
+    link's text, then the signed-in person's name. A shrink factor this large takes all of the room
+    from one before the next.
+  */
+  [data-ca="brand"],
+  .ca-bar-actions > [data-ca="back-link"] {
+    flex-shrink: 1000000;
+  }
+  /* No specificity: on a phone the back link is at least a target wide. */
+  :where(
+    .ca-bar-actions > [data-ca="back-link"],
+    [data-ca="account"],
+    .ca-back-text,
+    .ca-account-name,
+    .ca-brand-text
+  ) {
+    min-width: 0;
+  }
+  /* A background a host gives the label doesn't reach the back link when the label isn't shown. */
+  [data-ca="brand"] {
+    overflow-x: clip;
+  }
+  [data-ca="account-button"] {
+    max-width: 100%;
+  }
+  .ca-back-text,
+  .ca-account-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Without a logo, the name always keeps some of the room. */
+  [data-ca="brand"]:not(:has([data-ca="logo"])) + .ca-bar-actions {
+    max-width: 75%;
+  }
+  /*
+    The board's name and label show on their one line, or wrap to a second, which is cut off: not
+    shown, but still read by screen readers. The empty text before them holds the first line, and the
+    row gap keeps the second out of padding a host adds. The label wraps unless it fits whole.
+  */
+  :where([data-ca="brand-name"], [data-ca="brand-label"]):has(> .ca-brand-text) {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 9lh;
+    align-items: baseline;
+    box-sizing: content-box;
+    height: 1lh;
+    overflow: hidden;
+  }
+  :where([data-ca="brand-name"], [data-ca="brand-label"]):has(> .ca-brand-text)::before {
+    content: "\200b";
+    content: "\200b" / "";
+  }
+  /* The header carries back link and account on phones; the quiet label gives way. */
+  @media (max-width: 39.99em) {
+    [data-ca="brand-label"] {
+      display: none;
+    }
+  }
+  /* The name ends in an ellipsis. Beside a logo, it wraps unless it fits whole or has room for about 8
+     letters and the ellipsis: 8 zeros, which are wider than most letters. Not in em, which doesn't
+     follow an Android web view's text zoom. */
+  [data-ca="brand-name"] > .ca-brand-text {
+    flex: 1 1 0;
+    max-width: max-content;
+    /* Only sideways: letters may reach into padding a host adds. */
+    overflow-x: clip;
+    text-overflow: ellipsis;
+  }
+  [data-ca="brand"]:has([data-ca="logo"]) > [data-ca="brand-name"] > .ca-brand-text {
+    flex-basis: 8ch;
+  }
+
   /*
     A heading (HeadingText.tsx) wraps at full size first. When its longest word is wider than the line, it
     gets smaller until that word fits, but not smaller than body text; a word still too wide then breaks.
@@ -74,8 +147,14 @@
   }
 
   /* A placeholder isn't shown while it doesn't fit whole. .ca-placeholder-fit is an unseen copy as wide
-     as the field's text; its scroll timeline runs only while the copy overflows (see brand-name in
-     board.css). */
+     as the field's text; its scroll timeline runs only while the copy overflows, so the
+     animation, which never moves, applies only then. */
+  @keyframes ca-clear-text {
+    from,
+    to {
+      -webkit-text-fill-color: transparent;
+    }
+  }
   .ca-placeholder-field {
     display: grid;
     flex: 1;

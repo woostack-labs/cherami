@@ -75,8 +75,14 @@ export function App({
           <div className="ca-bar">
             <Link data-ca="brand" href={boardHref("top", "all")} navigate={navigate}>
               {config.logo ? <Logo logo={config.logo} scheme={config.colorScheme} /> : null}
-              <span data-ca="brand-name">{config.name}</span>
-              {config.label ? <span data-ca="brand-label">{config.label}</span> : null}
+              <span data-ca="brand-name">
+                <span className="ca-brand-text">{config.name}</span>
+              </span>
+              {config.label ? (
+                <span data-ca="brand-label">
+                  <span className="ca-brand-text">{config.label}</span>
+                </span>
+              ) : null}
             </Link>
             <div className="ca-bar-actions">
               {config.backLink ? (

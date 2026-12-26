@@ -33,10 +33,10 @@ const tokenOnly = {
     ],
     {
       ignoreMediaFeatureNames: { em: ["min-width", "max-width", "width"] },
-      // The page fills the viewport (min-height: 100vh); prose keeps a readable measure in ch; a heading
-      // is sized to its line in cqi (fit.css).
+      // The page fills the viewport (min-height: 100vh); prose keeps a readable measure in ch, and the
+      // board's name room for some letters; a heading is sized to its line in cqi (fit.css).
       ignoreProperties: {
-        ch: ["max-width"],
+        ch: ["max-width", "flex-basis"],
         vh: ["min-height"],
         svh: ["min-height"],
         dvh: ["min-height"],

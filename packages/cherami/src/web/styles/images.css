@@ -187,9 +187,10 @@
   }
 
   /* ── Post page: the preview row ──────────────────────────────────────────────────────────── */
-  /* One row of previews at one height; each is as wide as its own shape makes it (its aspect ratio
-     is set inline from the stored width and height, so nothing shifts as it loads). The row scrolls
-     sideways when it overflows, snapping to each preview's start on touch. */
+  /* One row of previews at one height; each is as wide as its own shape makes it (--image-shape is set
+     inline from the stored width and height, so nothing shifts as it loads). One too wide for the row
+     is as wide as the row and less high. The row scrolls sideways when it overflows, snapping to each
+     preview's start on touch. */
   [data-ca="post-images"] {
     min-width: 0;
   }
@@ -211,9 +212,19 @@
     scrollbar-width: thin;
     scrollbar-color: var(--ca-color-border-strong) transparent;
   }
+  /* The width is worked out here, not left to the contents: Safari 27 would then go by the loaded file's
+     own width, which leaves a wide space after the picture. The least height leaves room
+     for the admin's More (⋯) on a flat picture, as the row clips what goes past it. */
   .ca-previews-track > li {
     flex: none;
+    width: min(100%, var(--ca-image-preview-height) * var(--image-shape));
+    min-height: calc(var(--ca-space-2) + var(--ca-size-control));
     scroll-snap-align: start;
+  }
+  @media (min-width: 40em) {
+    .ca-previews-track > li {
+      width: min(100%, var(--ca-image-preview-height-wide) * var(--image-shape));
+    }
   }
   /* Snapping helps a thumb; with a pointer it fights keyboard focus and the ‹ › buttons. */
   @media (hover: hover) {
@@ -226,14 +237,8 @@
   }
   [data-ca="post-image"] {
     position: relative;
-    width: auto;
-    height: var(--ca-image-preview-height);
     margin: 0;
-  }
-  @media (min-width: 40em) {
-    [data-ca="post-image"] {
-      height: var(--ca-image-preview-height-wide);
-    }
+    aspect-ratio: var(--image-shape);
   }
   .ca-image-open {
     display: block;
@@ -294,7 +299,7 @@
   /* Quiet ‹ › at the row's ends, only with a pointer on wider screens and only toward more. */
   .ca-previews-scroll {
     position: absolute;
-    inset-block-start: calc(var(--ca-image-preview-height-wide) / 2 - var(--ca-size-control) / 2);
+    inset-block-start: calc(50% - var(--ca-size-control) / 2);
     z-index: 2;
     display: none;
     width: var(--ca-size-control);
@@ -328,11 +333,12 @@
       place-items: center;
     }
   }
-  /* The admin's More (⋯) for one image: the row action on a floating chip, so it reads on any picture. */
+  /* The admin's More (⋯) for one image: the row action on a floating chip, so it reads on any picture.
+     On one narrower than the chip it's centred, so it isn't over the picture before. */
   [data-ca="image-admin"] {
     position: absolute;
     inset-block-start: var(--ca-space-2);
-    inset-inline-end: var(--ca-space-2);
+    inset-inline-end: min(var(--ca-space-2), 50% - (var(--ca-size-control) - var(--ca-space-1)) / 2);
     z-index: 1;
   }
   [data-ca="image-admin"] .ca-row-action {

@@ -10,8 +10,7 @@
     display: flex;
     align-items: center;
     gap: var(--ca-space-4);
-    /* A long board name gives way, not these: they would run off the screen. */
-    flex: none;
+    min-width: 0;
   }
   [data-ca="sign-in-link"] {
     display: inline-flex;
@@ -619,10 +618,6 @@
     }
     [data-ca="account-button"] .ca-account-name,
     [data-ca="account-button"] > .ca-icon {
-      display: none;
-    }
-    /* The header carries back link and account on phones; the quiet label gives way. */
-    [data-ca="brand-label"] {
       display: none;
     }
     .ca-bar-actions {
