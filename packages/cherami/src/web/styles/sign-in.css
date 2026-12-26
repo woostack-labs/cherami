@@ -51,10 +51,10 @@
   .ca-avatar {
     display: inline-grid;
     place-items: center;
-    /* Grows with the letters, in the default circle's proportion to them. 1lh, their line height,
-       follows every way to enlarge text; em doesn't follow an Android web view's text zoom. */
-    width: max(var(--ca-size-avatar), calc(1lh * 5 / 3 + var(--ca-border-width) * 2));
-    height: max(var(--ca-size-avatar), calc(1lh * 5 / 3 + var(--ca-border-width) * 2));
+    /* Grows with the letters, in the default circle's proportion to them, 24px to 13px. 1lh, their line
+       height, follows every way to enlarge text; em doesn't follow an Android web view's text zoom. */
+    width: max(var(--ca-size-avatar), calc(1lh * 24 / 13));
+    height: max(var(--ca-size-avatar), calc(1lh * 24 / 13));
     border-radius: var(--ca-radius-pill);
     border: var(--ca-border-width) solid var(--ca-control-border);
     background: var(--ca-avatar-surface);
